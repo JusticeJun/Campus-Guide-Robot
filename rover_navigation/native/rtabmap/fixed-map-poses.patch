@@ -1,0 +1,297 @@
+diff --git a/corelib/include/rtabmap/core/Parameters.h b/corelib/include/rtabmap/core/Parameters.h
+index 622f58e..4cc1f1e 100644
+--- a/corelib/include/rtabmap/core/Parameters.h
++++ b/corelib/include/rtabmap/core/Parameters.h
+@@ -432,6 +432,7 @@ class RTABMAP_CORE_EXPORT Parameters
+     RTABMAP_PARAM(RGBD, LoopCovLimited,               bool, false,  "Limit covariance of non-neighbor links to minimum covariance of neighbor links. In other words, if covariance of a loop closure link is smaller than the minimum covariance of odometry links, its covariance is set to minimum covariance of odometry links.");
+     RTABMAP_PARAM(RGBD, MaxOdomCacheSize,             int,  10,      uFormat("Maximum odometry cache size. Used only in localization mode (when %s=false). This is used to get smoother localizations and to verify localization transforms (when %s!=0) to make sure we don't teleport to a location very similar to one we previously localized on. Set 0 to disable caching.", kMemIncrementalMemory().c_str(), kRGBDOptimizeMaxError().c_str()));
+     RTABMAP_PARAM(RGBD, LocalizationSmoothing,        bool, true,    uFormat("Adjust localization constraints based on optimized odometry cache poses (when %s>0).",  kRGBDMaxOdomCacheSize().c_str()));
++    RTABMAP_PARAM(RGBD, LocalizationKeepMapPoses,    bool, false, "Keep loaded localization references searchable at their saved absolute pose priors, including disconnected working-memory components. Requires fixed map priors and Optimizer/PriorsIgnored=false. Does not create localization measurements.");
+     RTABMAP_PARAM(RGBD, LocalizationPriorError,       double, 0.001, uFormat("The corresponding variance (error x error) set to priors of the map's poses during localization (when %s>0).",  kRGBDMaxOdomCacheSize().c_str()));
+     RTABMAP_PARAM(RGBD, LocalizationSecondTryWithoutProximityLinks,  bool, true, uFormat("When localization is rejected by graph optimization validation, try a second time without proximity links if landmark or loop closure links are also present in odometry cache (see %s). If it succeeds, the proximity links are removed. This assumes that global loop closure and landmark links are more accurate than proximity links.", kRGBDMaxOdomCacheSize().c_str()));
+ 
+diff --git a/corelib/src/Rtabmap.cpp b/corelib/src/Rtabmap.cpp
+index 2c9fe90..44692a8 100644
+--- a/corelib/src/Rtabmap.cpp
++++ b/corelib/src/Rtabmap.cpp
+@@ -71,6 +71,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
+ #include <stdlib.h>
+ #include <set>
++#include <cmath>
++#include <mutex>
+ 
+ #define LOG_F "LogF.txt"
+ #define LOG_I "LogI.txt"
+@@ -91,6 +93,161 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ namespace rtabmap
+ {
+ 
++namespace {
++// Numeric map metadata is independent of WM signatures/images/visual words.
++// Keep it outside Memory/Rtabmap instances to preserve the installed ROS ABI.
++struct FixedMapReference
++{
++    int id;
++    float x, y, z, cosYaw, sinYaw;
++};
++static std::mutex fixedMapReferenceMutex;
++static std::map<const Memory *, std::vector<FixedMapReference> > fixedMapReferences;
++
++static void clearFixedMapReferences(const Memory * memory)
++{
++    std::lock_guard<std::mutex> lock(fixedMapReferenceMutex);
++    fixedMapReferences.erase(memory);
++}
++
++static void loadFixedMapReferences(const Memory * memory)
++{
++    std::vector<FixedMapReference> references;
++    // One startup read of Link metadata only; no NodeData or Word loading.
++    // These self priors were copied from the trusted optimized map checkpoint.
++    const std::multimap<int, Link> links = memory->getAllLinks(true, true, false);
++    std::set<int> seen;
++    for(std::multimap<int, Link>::const_iterator i=links.begin(); i!=links.end(); ++i)
++    {
++        const Link & link = i->second;
++        if(link.from() <= 0 || link.from() != link.to() ||
++           link.type() != Link::kPosePrior || link.transform().isNull())
++            continue;
++        bool finite = true;
++        for(int k=0; k<12 && finite; ++k)
++            finite = std::isfinite(link.transform()[k]);
++        if(!finite || !link.transform().isInvertible() || !seen.insert(link.from()).second)
++            continue;
++        const Transform & pose = link.transform();
++        FixedMapReference reference = {link.from(), pose.x(), pose.y(), pose.z(),
++                                       std::cos(pose.theta()), std::sin(pose.theta())};
++        references.push_back(reference);
++    }
++    const size_t count = references.size();
++    {
++        std::lock_guard<std::mutex> lock(fixedMapReferenceMutex);
++        fixedMapReferences[memory].swap(references);
++    }
++    UINFO("Loaded %ld fixed-map numeric references for bounded spatial retrieval", count);
++}
++
++static std::list<int> getFixedMapRetrievalIds(
++        const Memory * memory, const Transform & predictedPose, float radius, unsigned int maxRetrieved)
++{
++    std::list<int> ids;
++    if(predictedPose.isNull() || !std::isfinite(radius) || radius <= 0.0f || maxRetrieved == 0)
++        return ids;
++    for(int k=0; k<12; ++k)
++        if(!std::isfinite(predictedPose[k]))
++            return ids;
++    const float radiusSquared = radius * radius;
++    const float cosYaw = std::cos(predictedPose.theta());
++    const float sinYaw = std::sin(predictedPose.theta());
++    std::vector<std::pair<float, int> > nearest;
++    nearest.reserve(4);
++    {
++        std::lock_guard<std::mutex> lock(fixedMapReferenceMutex);
++        std::map<const Memory *, std::vector<FixedMapReference> >::const_iterator found = fixedMapReferences.find(memory);
++        if(found == fixedMapReferences.end())
++            return ids;
++        for(std::vector<FixedMapReference>::const_iterator i=found->second.begin(); i!=found->second.end(); ++i)
++        {
++            const float dx = i->x-predictedPose.x();
++            const float dy = i->y-predictedPose.y();
++            const float dz = i->z-predictedPose.z();
++            const float distanceSquared = dx*dx+dy*dy+dz*dz;
++            if(distanceSquared > radiusSquared)
++                continue;
++            const float dc = i->cosYaw-cosYaw;
++            const float ds = i->sinYaw-sinYaw;
++            // Same three-metre heading embedding as the startup coverage set.
++            const std::pair<float, int> candidate(distanceSquared+9.0f*(dc*dc+ds*ds), i->id);
++            if(nearest.size() == 4 && !(candidate < nearest.back()))
++                continue;
++            nearest.insert(std::lower_bound(nearest.begin(), nearest.end(), candidate), candidate);
++            if(nearest.size() > 4)
++                nearest.pop_back();
++        }
++    }
++    // Inspect only the best few views. Once loaded, fall through to normal
++    // topology retrieval instead of loading the whole map while stationary.
++    for(std::vector<std::pair<float, int> >::const_iterator i=nearest.begin();
++        i!=nearest.end() && ids.size()<maxRetrieved; ++i)
++    {
++        if(!memory->getSignature(i->second))
++            ids.push_back(i->second);
++    }
++    return ids;
++}
++
++// Restore only already-loaded, fixed map references. An absolute prior here is
++// a saved map coordinate, never a new sensor observation. No disk reads, graph
++// links, map correction, localization time or covariance are manufactured.
++static void restoreLocalizationMapPoses(
++        Memory * memory,
++        std::map<int, Transform> & poses,
++        std::multimap<int, Link> & constraints)
++{
++    bool added = false;
++    const std::map<int, double> & wm = memory->getWorkingMem();
++    for(std::map<int, double>::const_iterator i=wm.lower_bound(1); i!=wm.end(); ++i)
++    {
++        if(poses.find(i->first) != poses.end())
++            continue;
++        const Signature * reference = memory->getSignature(i->first);
++        if(!reference || reference->getWeight() < 0)
++            continue;
++        const std::multimap<int, Link> & links = reference->getLinks();
++        const std::pair<std::multimap<int, Link>::const_iterator,
++                        std::multimap<int, Link>::const_iterator> self = links.equal_range(i->first);
++        for(std::multimap<int, Link>::const_iterator j=self.first; j!=self.second; ++j)
++        {
++            const Link & prior = j->second;
++            if(prior.type() != Link::kPosePrior || prior.transform().isNull())
++                continue;
++            bool finite = true;
++            for(int k=0; k<12 && finite; ++k)
++                finite = std::isfinite(prior.transform()[k]);
++            if(finite && prior.transform().isInvertible())
++            {
++                poses.insert(std::make_pair(i->first, prior.transform()));
++                added = true;
++            }
++            break;
++        }
++    }
++    if(added)
++    {
++        // Retain only real links between the loaded references/current node.
++        // false is essential: this bounded operation must never fetch LTM data.
++        std::map<int, Transform> unusedRawPoses;
++        constraints.clear();
++        memory->getMetricConstraints(uKeysSet(poses), unusedRawPoses, constraints, false, true);
++    }
++    // Native component cleanup can leave query/landmark endpoints outside the
++    // graph even when no reference was added. Do not keep such constraints or
++    // import their raw odometry poses into the saved map coordinate frame.
++    for(std::multimap<int, Link>::iterator i=constraints.begin(); i!=constraints.end();)
++    {
++        if(poses.find(i->second.from()) == poses.end() ||
++           poses.find(i->second.to()) == poses.end())
++            constraints.erase(i++);
++        else
++            ++i;
++    }
++}
++} // namespace
++
+ Rtabmap::Rtabmap() :
+ 	_publishStats(Parameters::defaultRtabmapPublishStats()),
+ 	_publishLastSignatureData(Parameters::defaultRtabmapPublishLastSignature()),
+@@ -326,6 +483,7 @@ void Rtabmap::flushStatisticLogs()
+ 
+ void Rtabmap::init(const ParametersMap & parameters, const std::string & databasePath, bool loadDatabaseParameters)
+ {
++    clearFixedMapReferences(_memory);
+ 	UDEBUG("path=%s", databasePath.c_str());
+ 	_databasePath = databasePath;
+ 	if(!_databasePath.empty())
+@@ -452,6 +610,13 @@ void Rtabmap::init(const ParametersMap & parameters, const std::string & databas
+ 	{
+ 		_statisticLogged = false;
+ 	}
++    bool keepMapPoses = false;
++    Parameters::parse(_parameters, Parameters::kRGBDLocalizationKeepMapPoses(), keepMapPoses);
++    if(keepMapPoses && _rgbdSlamMode && !_memory->isIncremental() &&
++       !_graphOptimizer->priorsIgnored() && !_optimizeFromGraphEnd)
++    {
++        loadFixedMapReferences(_memory);
++    }
+ 	setupLogFiles(newDatabase);
+ }
+ 
+@@ -471,6 +636,7 @@ void Rtabmap::init(const std::string & configFile, const std::string & databaseP
+ 
+ void Rtabmap::close(bool databaseSaved, const std::string & ouputDatabasePath)
+ {
++    clearFixedMapReferences(_memory);
+ 	UINFO("databaseSaved=%d", databaseSaved?1:0);
+ 	_highestHypothesis = std::make_pair(0,0.0f);
+ 	_loopClosureHypothesis = std::make_pair(0,0.0f);
+@@ -1291,6 +1457,15 @@ bool Rtabmap::process(
+ 	UASSERT_MSG(_bayesFilter, "RTAB-Map is not initialized!");
+ 	UASSERT_MSG(_graphOptimizer, "RTAB-Map is not initialized!");
+ 
++    bool keepMapPoses = false;
++    Parameters::parse(_parameters, Parameters::kRGBDLocalizationKeepMapPoses(), keepMapPoses);
++    keepMapPoses = keepMapPoses && _rgbdSlamMode && !_optimizeFromGraphEnd &&
++                   !_memory->isIncremental() && !_graphOptimizer->priorsIgnored();
++    if(keepMapPoses)
++    {
++        restoreLocalizationMapPoses(_memory, _optimizedPoses, _constraints);
++    }
++
+ 	//============================================================
+ 	// If RGBD SLAM is enabled, a pose must be set.
+ 	//============================================================
+@@ -2420,6 +2595,15 @@ bool Rtabmap::process(
+ 	std::list<int> retrievalLocalIds;
+ 	if(_rgbdSlamMode && signature->getWeight()>=0)
+ 	{
++        if(keepMapPoses && _maxLocalRetrieved > 0)
++        {
++            std::map<int, Transform>::const_iterator predicted = _optimizedPoses.find(signature->id());
++            if(predicted != _optimizedPoses.end())
++            {
++                retrievalLocalIds = getFixedMapRetrievalIds(
++                        _memory, predicted->second, _localRadius, _maxLocalRetrieved);
++            }
++        }
+ 		// Priority on locations on the planned path
+ 		if(_path.size())
+ 		{
+@@ -2680,6 +2864,12 @@ bool Rtabmap::process(
+ 			_globalScanMapPoses.clear();
+ 		}
+ 	}
++    // Retrieval alone is not a localization. Make its fixed references usable
++    // before proximity search even when this frame has no accepted match.
++    if(keepMapPoses)
++    {
++        restoreLocalizationMapPoses(_memory, _optimizedPoses, _constraints);
++    }
+ 	timeReactivations = timer.ticks();
+ 	ULOGGER_INFO("timeReactivations=%fs", timeReactivations);
+ 
+@@ -2870,12 +3060,20 @@ bool Rtabmap::process(
+ 							++localVisualPathsChecked;
+ 							RegistrationInfo info;
+ 							Transform guess;
+-							if(_proximityOdomGuess)
++							// Use a known map pose only to find correspondences before the first match.
++							const bool startupGuess = keepMapPoses && !_lastLocalizationPose.isNull() &&
++							        _localizationCovariance.empty() && !_proximityOdomGuess;
++							if(_proximityOdomGuess || startupGuess)
+ 							{
+ 								// Use odometry as guess so that correspondences can be computed by projection
+ 								guess = _optimizedPoses.at(nearestId).inverse()*_optimizedPoses.at(signature->id());
+ 							} //else: guess is null to make sure visual correspondences are globally computed
+ 							Transform transform = _memory->computeTransform(nearestId, signature->id(), guess, &info);
++							if(startupGuess && transform.isNull())
++							{
++								info = RegistrationInfo();
++								transform = _memory->computeTransform(nearestId, signature->id(), Transform(), &info);
++							}
+ 							if(!transform.isNull())
+ 							{
+ 								transform = transform.inverse();
+@@ -4722,6 +4920,12 @@ bool Rtabmap::process(
+ 			_constraints.clear();
+ 		}
+ 	}
++    // Native connected-component cleanup/optimization may remove other loaded
++    // components. Keep their saved fixed poses searchable on the next frame.
++    if(keepMapPoses)
++    {
++        restoreLocalizationMapPoses(_memory, _optimizedPoses, _constraints);
++    }
+ 	// just some verifications to make sure that planning path is still in the local map!
+ 	if(_path.size())
+ 	{

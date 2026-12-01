@@ -9,7 +9,7 @@ import zlib
 import pytest
 
 from rover_navigation.localization_memory import (
-    main, optimized_positions, restore_reverse_links, seed_working_memory,
+    global_nodes, main, optimized_positions, rebuild_global_cache, restore_reverse_links, seed_working_memory,
 )
 
 
@@ -214,18 +214,25 @@ def test_forward_retrieval_links_restored_with_inverse_geometry(tmp_path):
         assert restore_reverse_links(db) == 0
 
 
-def test_null_link_inverse_keeps_null_transform_and_identity_information(tmp_path):
+def test_rehearsal_redirect_is_not_reversed_and_old_adapter_reverse_is_removed(tmp_path):
     path = tmp_path / 'map.db'
     fixture_db(path)
     with sqlite3.connect(path) as db:
         db.execute('DELETE FROM Link WHERE from_id=1 AND to_id=2')
         db.execute('UPDATE Link SET transform=? WHERE from_id=2 AND to_id=1', (bytes(48),))
-        assert restore_reverse_links(db) == 1
-        transform, information = db.execute(
-            'SELECT transform,information_matrix FROM Link WHERE from_id=1 AND to_id=2'
-        ).fetchone()
-        assert transform == bytes(48)
-        assert struct.unpack('<36d', information) == tuple(float(i % 7 == 0) for i in range(36))
+        db.execute('UPDATE Node SET weight=-9 WHERE id=2')
+        assert restore_reverse_links(db) == 0
+        assert db.execute('SELECT 1 FROM Link WHERE from_id=1 AND to_id=2').fetchone() is None
+        # Upgrade a private DB made by the old adapter, without changing the
+        # original outgoing redirect or its payload.
+        original = db.execute('SELECT * FROM Link WHERE from_id=2 AND to_id=1').fetchone()
+        db.execute('INSERT INTO Link SELECT 1,2,type,transform,information_matrix,user_data '
+                   'FROM Link WHERE from_id=2 AND to_id=1')
+        db.execute('INSERT INTO NavigationMemoryReverse VALUES(1,2,0)')
+        assert restore_reverse_links(db) == 0
+        assert db.execute('SELECT 1 FROM Link WHERE from_id=1 AND to_id=2').fetchone() is None
+        assert db.execute('SELECT * FROM Link WHERE from_id=2 AND to_id=1').fetchone() == original
+        assert db.execute('SELECT 1 FROM NavigationMemoryReverse WHERE from_id=1 AND to_id=2').fetchone() is None
 
 
 def test_absolute_sensor_priors_are_not_silently_enabled_or_overwritten(tmp_path):
@@ -238,3 +245,198 @@ def test_absolute_sensor_priors_are_not_silently_enabled_or_overwritten(tmp_path
     with pytest.raises(ValueError, match='absolute sensor priors'):
         seed_working_memory(path, [0] * 6)
     assert path.read_bytes() == before
+
+
+def test_global_start_without_hint_covers_distant_regions_and_preserves_geometry(tmp_path):
+    path = tmp_path / 'private.db'
+    fixture_db(path)
+    before = payload(path)
+    with sqlite3.connect(path) as db:
+        graph = db.execute('SELECT opt_ids,opt_poses FROM Admin').fetchone()
+    result = seed_working_memory(path, [], max_nodes=30, graph=graph, global_selection=True)
+    assert result['seeded'] and result['nodes'] == 30 and result['selection'] == 'global'
+    assert payload(path) == before
+    with sqlite3.connect(path) as db:
+        positions = optimized_positions(*db.execute('SELECT opt_ids,opt_poses FROM Admin').fetchone())
+        assert any(x < 5 for x, y, z in positions.values())
+        assert any(x > 140 for x, y, z in positions.values())
+        # Advancing the checkpoint must not rewrite unselected words.
+        assert db.execute("SELECT count(*) FROM Word WHERE time_enter='2026-10-22 10:00:00'").fetchone()[0] == 50
+    seed_working_memory(path, [0] * 6, max_nodes=30, graph=graph, global_selection=True)
+    with sqlite3.connect(path) as db:
+        selected = db.execute('SELECT id FROM Node WHERE time_enter>= '
+                              '(SELECT max(time_enter) FROM Info)').fetchall()
+        assert len(selected) == 30
+        assert any(n > 40 for n, in selected)  # A hint never restricts the whole search.
+
+
+def test_departure_references_cover_motion_beyond_repeated_origin_frames():
+    xs = [0.] * 60 + list(range(1, 601))
+    ids = list(range(1, len(xs) + 1))
+    poses = [v for x in xs for v in [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0]]
+    args = matrix(ids, 'i', 4), matrix(poses, 'f', 5), set(ids), 80, [0] * 6
+    selected, coverage = global_nodes(*args, radius=15.)
+    baseline, baseline_coverage = global_nodes(*args, radius=.01)
+    def departure_gap(nodes):
+        return max(min(abs(x - xs[n - 1]) for n in nodes) for x in range(16))
+    assert len(set(selected)) == len(set(baseline)) == 80
+    assert coverage <= baseline_coverage
+    assert departure_gap(selected) < departure_gap(baseline)
+    assert set(ids[:8]).issubset(selected)
+
+
+def test_global_mode_refuses_unbounded_fallback(tmp_path, monkeypatch):
+    source, private = tmp_path/'source.db', tmp_path/'private.db'
+    fixture_db(source)
+    shutil.copyfile(source, private)
+    with sqlite3.connect(private) as db:
+        db.execute('DELETE FROM Word')
+    monkeypatch.setattr(sys, 'argv', ['prepare', '--source', str(source), '--database', str(private),
+        '--pose', '', '--mode', 'global', '--report', str(tmp_path/'report.json')])
+    with pytest.raises(ValueError, match='Bounded global initialization refused'):
+        main()
+    import json
+    failed = json.loads((tmp_path/'startup_failure.json').read_text())
+    assert failed['status'] == 'failed' and failed['stage'] == 'localization_memory'
+    assert 'dictionary incomplete' in failed['reason']
+
+
+def test_last_location_priority_keeps_origin_and_distant_search_available(tmp_path):
+    path = tmp_path / 'private.db'
+    fixture_db(path)
+    before = payload(path)
+    with sqlite3.connect(path) as db:
+        graph = db.execute('SELECT opt_ids,opt_poses FROM Admin').fetchone()
+    report = seed_working_memory(
+        path, [174., 0., 0., 0., 0., 0.], max_nodes=30,
+        graph=graph, global_selection=True)
+    with sqlite3.connect(path) as db:
+        selected = optimized_positions(*db.execute('SELECT opt_ids,opt_poses FROM Admin').fetchone())
+    assert report['nodes'] == len(selected) == 30
+    assert set(range(71, 78)) <= selected.keys()  # Seven nearest to the remembered pose.
+    assert {1, 2, 3} <= selected.keys()  # Rover may have been returned to the origin.
+    assert any(41 <= node <= 60 for node in selected)  # Search still covers the other region.
+    assert payload(path) == before
+
+
+def binary_feature_database(path):
+    fixture_db(path)
+    with sqlite3.connect(path) as db:
+        db.execute('ALTER TABLE Word ADD COLUMN descriptor_size INTEGER')
+        db.execute('ALTER TABLE Feature ADD COLUMN descriptor_size INTEGER')
+        db.execute('UPDATE Word SET descriptor=zeroblob(32),descriptor_size=32')
+        db.execute('UPDATE Feature SET descriptor=zeroblob(32),descriptor_size=32')
+
+
+def test_restart_repairs_only_exact_missing_selected_dictionary_entry(tmp_path):
+    path = tmp_path/'private.db'
+    binary_feature_database(path)
+    before = payload(path)
+    with sqlite3.connect(path) as db:
+        graph = db.execute('SELECT opt_ids,opt_poses FROM Admin').fetchone()
+        db.execute('DELETE FROM Word WHERE id IN (3,80)')
+    result = seed_working_memory(path, [0]*6, graph=graph)
+    assert result['seeded'] and result['dictionary_words_restored'] == 1
+    after = payload(path)
+    assert after[0] == before[0] and after[2:] == before[2:]
+    assert after[1] == [row for row in before[1] if row[0] != 80]
+    # Reopening the seeded DB is idempotent and does not repair distant words.
+    result = seed_working_memory(path, [0]*6, graph=graph)
+    assert result['seeded'] and result['dictionary_words_restored'] == 0
+
+
+@pytest.mark.parametrize('damage', [
+    'UPDATE Feature SET descriptor=NULL WHERE word_id=3',
+    'UPDATE Feature SET descriptor_size=31 WHERE word_id=3',
+    'INSERT INTO Feature SELECT 4,3,randomblob(32),32',
+])
+def test_dictionary_repair_refuses_missing_or_ambiguous_descriptors_atomically(tmp_path, damage):
+    path = tmp_path/'private.db'
+    binary_feature_database(path)
+    with sqlite3.connect(path) as db:
+        db.execute('DELETE FROM Word WHERE id=3')
+        db.execute(damage)
+    before = path.read_bytes()
+    result = seed_working_memory(path, [0]*6)
+    assert not result['seeded'] and 'dictionary incomplete' in result['reason']
+    assert path.read_bytes() == before
+
+
+def test_global_cache_rebuild_restores_source_associations_without_changing_source(tmp_path, monkeypatch):
+    source, private = tmp_path/'source.db', tmp_path/'private.db'
+    binary_feature_database(source)
+    shutil.copyfile(source, private)
+    source_before = source.read_bytes()
+    with sqlite3.connect(private) as db:
+        db.execute('DELETE FROM Word WHERE id=3')
+        db.execute('INSERT INTO Feature SELECT 4,3,randomblob(32),32')
+    report = tmp_path/'memory.json'
+    monkeypatch.setattr(sys,'argv',['prepare','--source',str(source),'--database',str(private),
+        '--pose','0 0 0 0 0 0','--mode','global','--nodes','30','--report',str(report),'--rebuild-cache'])
+    main()
+    import json
+    result = json.loads(report.read_text())
+    assert result['seeded'] and result['nodes']==30 and result['cache_rebuilt_from_source']
+    assert source.read_bytes()==source_before
+    assert payload(private)==payload(source)
+    assert not list(tmp_path.glob('private.db.rebuild-*'))
+
+
+def test_unrepairable_source_keeps_old_private_cache_and_fails_closed(tmp_path, monkeypatch):
+    source, private = tmp_path/'source.db', tmp_path/'private.db'
+    binary_feature_database(source)
+    with sqlite3.connect(source) as db:
+        db.execute('DELETE FROM Word')
+        db.execute('UPDATE Feature SET descriptor=NULL')
+    shutil.copyfile(source, private)
+    original = private.read_bytes()
+    monkeypatch.setattr(sys,'argv',['prepare','--source',str(source),'--database',str(private),
+        '--pose','','--mode','global','--report',str(tmp_path/'memory.json'),'--rebuild-cache'])
+    with pytest.raises(ValueError,match='Source cache rebuild refused'):
+        main()
+    assert private.read_bytes()==original and source.read_bytes()==original
+    assert not list(tmp_path.glob('private.db.rebuild-*'))
+
+
+@pytest.mark.parametrize('existing_reference', [False, True])
+def test_cache_install_failure_preserves_database_and_graph(tmp_path, monkeypatch, existing_reference):
+    from rover_navigation import localization_memory as memory
+    source, private = tmp_path/'source.db', tmp_path/'private.db'
+    binary_feature_database(source)
+    shutil.copyfile(source, private)
+    original = private.read_bytes()
+    reference = private.with_suffix('.global_graph.json')
+    if existing_reference:
+        reference.write_bytes(b'previous graph reference')
+    replace = memory.os.replace
+
+    def fail_database_install(src, dst):
+        if dst == private:
+            raise OSError('simulated database install failure')
+        return replace(src, dst)
+
+    monkeypatch.setattr(memory.os, 'replace', fail_database_install)
+    with pytest.raises(OSError, match='simulated database install failure'):
+        rebuild_global_cache(private, source, [0]*6, 15., 30)
+    assert private.read_bytes() == original and source.read_bytes() == original
+    assert reference.exists() == existing_reference
+    if existing_reference:
+        assert reference.read_bytes() == b'previous graph reference'
+    assert not list(tmp_path.glob('*.partial'))
+    assert not list(tmp_path.glob('private.db.rebuild-*'))
+
+
+@pytest.mark.parametrize('target', ['source', 'private'])
+@pytest.mark.parametrize('suffix', ['-wal', '-shm', '-journal'])
+def test_cache_rebuild_refuses_sqlite_journal_files(tmp_path, target, suffix):
+    source, private = tmp_path/'source.db', tmp_path/'private.db'
+    binary_feature_database(source)
+    shutil.copyfile(source, private)
+    original = private.read_bytes()
+    journal = tmp_path/(target+'.db'+suffix)
+    journal.write_bytes(b'outstanding SQLite state')
+    with pytest.raises(ValueError, match='closed SQLite database'):
+        rebuild_global_cache(private, source, [0]*6, 15., 30)
+    assert private.read_bytes() == original and source.read_bytes() == original
+    assert journal.read_bytes() == b'outstanding SQLite state'
+    assert not list(tmp_path.glob('private.db.rebuild-*'))
