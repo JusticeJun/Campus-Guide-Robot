@@ -12,5 +12,14 @@ KillMode=control-group
 TimeoutStopSec=150
 Environment=PYTHONUNBUFFERED=1
 UMask=0077
+# Bound this workload before memory pressure can freeze the Jetson desktop.
+# Includes all sensors, Nav2, RTAB and recorders, not just one child process.
+MemoryAccounting=yes
+# A 3G reclaim threshold stalled all sensors during the real startup despite
+# no OOM. Keep the hard ceiling, without throttling healthy sensor allocations.
+MemoryHigh=infinity
+MemoryMax=4G
+MemorySwapMax=256M
+OOMPolicy=stop
 
 # Intentionally no Install section: do not enable navigation at boot.

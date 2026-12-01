@@ -23,6 +23,7 @@ jobs:
       - name: Test mission lifecycle, preparation and storage tools
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+          PYTHONPATH: apps/campus_mission:rover_navigation
         run: python -m pytest apps/campus_mission/tests --ignore=apps/campus_mission/tests/test_ros_bridge.py tools/storage/test_migrate_home.py -q
       - uses: actions/setup-node@v4
         with:

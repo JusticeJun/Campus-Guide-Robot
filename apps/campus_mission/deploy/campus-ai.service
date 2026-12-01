@@ -1,0 +1,23 @@
+[Unit]
+Description=Campus local AI (models loaded only during stationary inference)
+
+[Service]
+ExecStart=%h/.local/share/campus-rover/ollama/current/bin/ollama serve
+Environment=OLLAMA_HOST=127.0.0.1:11435
+Environment=OLLAMA_MODELS=%h/ros2_ws/models/ollama
+Environment=OLLAMA_NO_CLOUD=1
+Environment=OLLAMA_MAX_LOADED_MODELS=1
+Environment=OLLAMA_NUM_PARALLEL=1
+Environment=OLLAMA_CONTEXT_LENGTH=2048
+Environment=OLLAMA_KEEP_ALIVE=0
+Environment=OLLAMA_JETPACK=6
+# Avoid llama-server's default 8 GiB CPU prompt-state archive on shared RAM.
+# The active slot's GPU KV cache and prefix reuse remain enabled.
+Environment=LLAMA_ARG_CACHE_RAM=0
+Nice=10
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

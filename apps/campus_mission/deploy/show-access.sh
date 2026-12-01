@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$HOME/.config/campus-rover/mission.env"
-public_file="$HOME/.local/state/campus-rover/public-url"
-if [[ -s "$public_file" ]]; then
-  printf 'External control link: %s/#access=%s\n' "$(cat "$public_file")" "$CAMPUS_WEB_TOKEN"
+deploy_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+campus_public_url="$(python3 "$deploy_dir/../campus_mission/tunnel_status.py" --port "${CAMPUS_WEB_PORT:-8080}")"
+if [[ -n "$campus_public_url" ]]; then
+  printf 'External control link: %s/#access=%s\n' "$campus_public_url" "$CAMPUS_WEB_TOKEN"
 fi
 printf 'Local control link: http://%s.local:%s/#access=%s\n' "$(hostname)" "${CAMPUS_WEB_PORT:-8080}" "$CAMPUS_WEB_TOKEN"
 campus_lan_ip="$(python3 - <<'PY'

@@ -1,0 +1,16 @@
+[Unit]
+Description=Campus rover front camera mission video recorder
+After=campus-web.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bash %h/ros2_ws/src/apps/campus_mission/deploy/run_service.sh video
+Restart=on-failure
+RestartSec=3
+Nice=5
+UMask=0077
+KillSignal=SIGINT
+TimeoutStopSec=12
+
+[Install]
+WantedBy=default.target

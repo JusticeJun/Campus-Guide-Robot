@@ -15,9 +15,11 @@ Path(sys.argv[2]).write_text(text)
 PY
 fi
 chmod 600 "$HOME/.config/campus-rover/mission.env"
+install -m 644 "$deploy_dir/campus-ai.service" "$HOME/.config/systemd/user/"
 install -m 644 "$deploy_dir/campus-web.service" "$HOME/.config/systemd/user/"
+install -m 644 "$deploy_dir/campus-drive-video.service" "$HOME/.config/systemd/user/"
 install -m 644 "$deploy_dir/campus-navigation.service" "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload
-systemctl --user enable campus-web.service
+systemctl --user enable campus-ai.service campus-web.service campus-drive-video.service
 loginctl enable-linger "$USER"
-echo 'Installed boot web service. Start with: systemctl --user start campus-web'
+echo 'Installed boot AI and web services. Start with: systemctl --user start campus-web'

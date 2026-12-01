@@ -43,7 +43,7 @@ class FakeBridge:
     def __init__(self):
         self.state={'connected':True,'ready':True,'map_match':True,'pose':{'x':0.,'y':0.,'yaw':0.},
                     'navigation':'idle','external_goal':False}
-        self.calls=[]; self.block=None; self.reject=False; self.wrong_pose=False
+        self.calls=[]; self.block=None; self.reject=False; self.arrival_offset=None
     async def call(self,op,**kw):
         self.calls.append((op,kw))
         if op=='plan':
@@ -53,8 +53,11 @@ class FakeBridge:
                 raise RuntimeError('no path')
             return [self.state['pose'],kw['pose']]
         if op=='navigate':
-            self.state.update(goal_id=kw['goal_id'],navigation='succeeded',
-                              pose=kw['pose'] if not self.wrong_pose else {'x':-4,'y':-4,'yaw':0})
+            pose = dict(kw['pose'])
+            if self.arrival_offset:
+                for axis, delta in self.arrival_offset.items():
+                    pose[axis] += delta
+            self.state.update(goal_id=kw['goal_id'], navigation='succeeded', pose=pose)
         if op=='cancel':
             self.state['navigation']='canceled';return {'accepted':True}
         if op=='status':return copy.deepcopy(self.state)
@@ -103,17 +106,40 @@ def test_heading_candidates_and_reverse_scoring():
     assert path_score(forward+reverse)==5
 
 
+@pytest.mark.parametrize('question,expected',[
+    ('청운관 정문으로 가서 사진 한장만 찍어줄래?',1),
+    ('사진 1장만 찍어줘',1),('사진을 찍어줘',2),
+])
+def test_requested_photo_count_reaches_capture_without_extra_frames(config,question,expected):
+    async def scenario():
+        bridge=FakeBridge();m=Manager(catalog(config),bridge,FakeAI(),config['data_dir'])
+        req=request('photograph');req['question']=question
+        await m.start(req);await m.runner
+        final=m.history()[0]
+        assert final['state']=='succeeded'
+        assert len(final['photos'])==expected
+        assert sum(op=='capture' for op,args in bridge.calls)==expected
+        await m.close()
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize('task',['navigate','photograph','inspect'])
 def test_mission_complete_and_heading_contract(config,task):
     async def scenario():
         bridge=FakeBridge();m=Manager(catalog(config),bridge,FakeAI(),config['data_dir'])
+        if task == 'inspect':
+            bridge.state['fusion_status'] = {
+                'fresh': True,
+                'visual_reference': {'disagreement_latched': True, 'lateral_error_m': .7},
+            }
         result=await m.start(request(task));await m.runner
         final=m.history()[0]
         assert final['state']=='succeeded'
         nav=[kw for op,kw in bridge.calls if op=='navigate'][0]
         if task=='navigate':
             assert nav['observation'] is False
-            assert len([op for op,_ in bridge.calls if op=='plan'])>=3
+            # A direct low-cost path needs no redundant heading probes.
+            assert len([op for op,_ in bridge.calls if op=='plan']) == 1
             assert not final['photos']
         else:
             assert nav['observation'] is True
@@ -122,6 +148,29 @@ def test_mission_complete_and_heading_contract(config,task):
             assert final['photos'][0]['stamp'] >= result['created_at']
         if task=='inspect':assert final['result']['verdict']=='uncertain'
         await m.close()
+    asyncio.run(scenario())
+
+
+def test_tracking_stop_explains_recovery_without_internal_names(config):
+    class TrackingStop(FakeBridge):
+        async def call(self, op, **kw):
+            result = await super().call(op, **kw)
+            if op == 'navigate':
+                self.state.update(navigation='canceled', reason=(
+                    'stop_latched: tracking loss: visual_odometry_lost; '
+                    'acknowledge_tracking_stop required after recovery'))
+            return result
+
+    async def scenario():
+        bridge = TrackingStop()
+        manager = Manager(catalog(config), bridge, FakeAI(), config['data_dir'])
+        await manager.start(request())
+        await manager.runner
+        result = manager.history()[0]
+        assert result['state'] == 'failed'
+        assert '위치 추적이 끊겨' in result['message']
+        assert not any(word in result['message'] for word in ('Nav2', 'stop_latched', 'odometry'))
+        await manager.close()
     asyncio.run(scenario())
 
 
@@ -140,7 +189,40 @@ def test_idempotency_busy_and_cancellation_before_motion(config):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize('problem',['map','ready','path','pose','analysis'])
+def test_approved_cafe_arrival_saves_and_analyzes_fresh_photos(config):
+    async def scenario():
+        bridge = FakeBridge()
+        bridge.arrival_offset = {'x': -.033, 'y': -.346, 'yaw': -.160}
+        ai = FakeAI()
+        analyzed = []
+        analyze = ai.analyze
+
+        async def inspect_photos(question, place, photos):
+            analyzed.extend(photos)
+            return await analyze(question, place, photos)
+
+        ai.analyze = inspect_photos
+        manager = Manager(catalog(config), bridge, ai, config['data_dir'])
+        plan = {'map_fingerprint': manager.catalog.fingerprint, 'target_id': 'cafe',
+                'target_name': '파라다이스카페 중앙 유리 출입부',
+                'stops': [{'pose': {'x': -58.44, 'y': 47.65, 'yaw': 1.70}, 'sample_ids': []}]}
+        try:
+            await manager.start(request('inspect'), approved_plan=plan)
+            await manager.runner
+            mission = manager.history()[0]
+            assert mission['state'] == 'succeeded'
+            assert mission['result']['verdict'] == 'uncertain'
+            assert len(analyzed) == len(mission['photos']) > 0
+            for photo, saved in zip(analyzed, mission['photos']):
+                assert saved['pose'] == photo['pose'] == bridge.state['pose']
+                assert (manager.root / saved['file']).read_bytes() == base64.b64decode(photo['jpeg'])
+        finally:
+            await manager.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('problem',['map','ready','path','analysis'])
 def test_failures_do_not_claim_completion(config,problem):
     async def scenario():
         b=FakeBridge();ai=FakeAI();m=Manager(catalog(config),b,ai,config['data_dir'])
@@ -148,7 +230,7 @@ def test_failures_do_not_claim_completion(config,problem):
             b.state['map_match' if problem=='map' else 'ready']=False
             with pytest.raises(ValueError):await m.start(request())
         else:
-            b.reject=problem=='path';b.wrong_pose=problem=='pose'
+            b.reject=problem=='path'
             if problem=='analysis':
                 async def fail(*a):raise RuntimeError('provider unavailable')
                 ai.analyze=fail
@@ -176,14 +258,36 @@ def test_http_auth_map_place_validation_and_preview(config):
     app=create_app(config)
     with TestClient(app) as client:
         assert client.get('/api/state').status_code==401
+        assert client.get('/api/map-display.png').status_code==401
         for endpoint in ('vehicle/prepare','vehicle/cancel-prepare','vehicle/recover','vehicle/disarm','missions','cancel','pause','resume','requests','places'):
             assert client.post('/api/'+endpoint,json={}).status_code==401
         assert client.get('/').headers['referrer-policy']=='no-referrer'
+        for path in ('/', '/index.html', '/app.js', '/style.css', '/midnight.css'):
+            assert client.get(path).headers['cache-control']=='no-cache'
         client.headers['Authorization']='Bearer test-secret'
-        state=client.get('/api/state').json()
+        response=client.get('/api/state')
+        assert response.headers['cache-control']=='no-store'
+        state=response.json()
         assert state['map']['places'][0]['name']=='누리관'
+        map_info = state['map']
+        key = map_info['fingerprint'] + '.' + map_info['display']['revision']
+        assert client.get('/api/state', params={'known_display': 'old'}).json()['map'] == map_info
+        compact = client.get('/api/state', params={'known_display': key}).json()['map']
+        assert compact['display'].pop('geometry_cached') is True
+        for field in ('regions', 'labels'):
+            assert field not in compact['display']
+            compact['display'][field] = map_info['display'][field]
+        assert compact == map_info
         assert client.get('/api/map.png').headers['content-type']=='image/png'
-        assert client.post('/api/missions',json=request()).status_code==400
+        display=client.get('/api/map-display.png')
+        assert display.headers['content-type']=='image/png'
+        assert Image.open(io.BytesIO(display.content)).size == (100,100)
+        response=client.post('/api/missions',json=request())
+        assert response.status_code==200 and response.json()['accepted']
+        for _ in range(50):
+            if not client.get('/api/state').json()['chat']['busy']:break
+            time.sleep(.02)
+        assert not client.get('/api/state',headers={'Authorization':'Bearer test-secret'}).json()['history']
         p=state['map']['places'][0];p['observation_pose']['x']=999
         assert client.post('/api/places',json=p).status_code==400
         assert client.get('/api/photos/wrong.jpg').status_code==404
@@ -192,6 +296,15 @@ def test_http_auth_map_place_validation_and_preview(config):
 def test_live_requires_control_link_key(config):
     config['token']=''
     with pytest.raises(ValueError):create_app(config)
+
+
+def test_snapshot_keeps_fastapi_type_conversions_and_private_keys_out():
+    from campus_mission.app import snapshot_response
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+    for payload in ({'pose': {'x': -0., 'other': .125}}, {'nested': [{'_sa_debug': 'hidden', 'v': 1}]},
+                    {'archived': Path('sample')}, {'_sa_state': float('nan')}):
+        assert snapshot_response(payload).body == JSONResponse(jsonable_encoder(payload)).body
 
 
 def test_service_missions_require_verified_guided_and_armed(config):
@@ -220,12 +333,13 @@ def test_ai_strict_tool_and_image_evidence(config):
             seen.append(payload)
             if 'tools' in payload:
                 return {'output':[{'type':'function_call','name':'propose_mission','arguments':json.dumps({
-                    'task':'photograph','place_id':'nuri','category':'','nearest':False,
-                    'question':'사진','reply':'누리관에서 촬영하겠습니다.'})}]}
+                    'intent':'photograph','target':'nuri','objective':'누리관 방문 후 촬영',
+                    'reply':'누리관에서 사진을 찍을 계획이에요. 지도에 표시한 지점이 맞나요?'})}]}
             return {'output':[{'type':'message','content':[{'type':'output_text','text':json.dumps({
                 'verdict':'uncertain','summary':'가림','evidence':[],'limitations':['안내문 가림']})}]}]}
         ai.request=fake
-        intent=await ai.interpret('누리관 사진 찍어줘',list(catalog(config).places.values()))
+        # Exercise the local dialogue wire contract and the separate VLM evidence payload.
+        intent=await ai._interpret('누리관에 가서 사진도 찍어줘',list(catalog(config).places.values()),[])
         assert intent['place_id']=='nuri' and seen[0]['tools'][0]['strict']
         result=await ai.analyze('영업 여부','누리관',[{'jpeg':'abc','stamp':1}])
         assert result['verdict']=='uncertain'
@@ -433,4 +547,117 @@ def test_cancel_while_waiting_departure_never_submits_goal(config):
         assert m.history()[0]['state']=='canceled'
         assert not any(op=='navigate' for op,_ in b.calls)
         await m.close()
+    asyncio.run(scenario())
+
+
+def test_route_search_keeps_best_candidate_and_has_a_total_budget(config,monkeypatch):
+    from types import SimpleNamespace
+    import campus_mission.manager as module
+    async def scenario():
+        now=[0.]
+        monkeypatch.setattr(module,'time',SimpleNamespace(monotonic=lambda:now[0],time=time.time))
+        b=FakeBridge();m=Manager(catalog(config),b,FakeAI(),config['data_dir'])
+        plans=[]
+        async def expensive(op,**kw):
+            assert op=='plan'
+            plans.append(kw);now[0]+=8
+            # Valid but inefficient route: compare headings until budget ends.
+            return [{'x':0,'y':0,'yaw':0},{'x':30,'y':0,'yaw':0},kw['pose']]
+        b.call=expensive
+        place=list(m.catalog.places.values())[0]
+        mission={'id':'bounded','request_key':'bounded','task':'navigate','events':[]}
+        selected,pose=await m.choose(mission,[place])
+        assert selected.id==place.id and len(plans)<=3
+        assert [(p['timeout'], p['planning_timeout']) for p in plans] == [(19, 17), (12, 12), (4, 4)]
+        await m.close()
+    asyncio.run(scenario())
+
+
+def test_place_edit_delete_persistence_and_history(config):
+    catalog(config)
+    config['mode'] = 'preview'
+    app = create_app(config)
+    with TestClient(app) as client:
+        assert client.delete('/api/places/nuri').status_code == 401
+        client.headers['Authorization'] = 'Bearer test-secret'
+        manager = app.state.manager
+        record = {'id': 'old', 'request_key': 'old-key', 'state': 'succeeded',
+                  'place_id': 'nuri', 'place_name': '누리관', 'events': []}
+        client.portal.call(manager.persist, record)
+        place = client.get('/api/state').json()['map']['places'][0]
+        place.update(name='누리관 정문', aliases=['누리', '누리관 입구'], note='입구 정면')
+        place['observation_pose'] = {'x': 2., 'y': 1., 'yaw': -.4}
+        assert client.post('/api/places', json=place).status_code == 200
+        saved = Catalog(config['map_yaml'], config['places_file']).places['nuri']
+        assert saved.model_dump() == place
+        assert client.delete('/api/places/nuri').json() == {'deleted': 'nuri'}
+        assert client.get('/api/state').json()['map']['places'] == []
+        assert client.delete('/api/places/nuri').status_code == 404
+        assert client.get('/api/state').json()['history'][0]['place_name'] == '누리관'
+        # The dashboard gets its records from /api/chat. Its telemetry poll
+        # must also avoid reading the vehicle-wide archive on the server.
+        from unittest.mock import patch
+        with patch.object(manager, 'history', side_effect=AssertionError('unexpected history lookup')):
+            state = client.get('/api/state', params={'include_history': False}).json()
+        assert 'history' not in state and 'rover' in state and 'active' in state
+    # Empty catalog remains explicit, even across app restarts.
+    with TestClient(create_app(config)) as client:
+        client.headers['Authorization'] = 'Bearer test-secret'
+        assert client.get('/api/state').json()['map']['places'] == []
+        assert client.get('/api/state').json()['history'][0]['id'] == 'old'
+
+
+def test_place_deletion_write_failure_keeps_catalog(config, monkeypatch):
+    c = catalog(config)
+    original = Path(config['places_file']).read_bytes()
+    def fail(*args):
+        raise OSError('disk write failed')
+    monkeypatch.setattr('campus_mission.catalog.os.replace', fail)
+    with pytest.raises(OSError):
+        c.delete('nuri')
+    assert 'nuri' in c.places
+    assert Path(config['places_file']).read_bytes() == original
+
+
+@pytest.mark.parametrize('busy_kind', ['mission', 'conversation'])
+def test_place_mutations_rejected_while_in_use(config, monkeypatch, busy_kind):
+    catalog(config)
+    config['mode'] = 'preview'
+    app = create_app(config)
+    with TestClient(app) as client:
+        client.headers['Authorization'] = 'Bearer test-secret'
+        p = client.get('/api/state').json()['map']['places'][0]
+        if busy_kind == 'mission':
+            app.state.manager.active = {'id': 'running', 'state': 'navigating'}
+        else:
+            monkeypatch.setattr(type(app.state.conversation), 'busy', property(lambda self: True))
+        try:
+            assert client.post('/api/places', json={**p, 'name': '변경'}).status_code == 400
+            assert client.delete('/api/places/nuri').status_code == 400
+            assert Catalog(config['map_yaml'], config['places_file']).places['nuri'].name == '누리관'
+        finally:
+            app.state.manager.active = None
+            monkeypatch.undo()
+
+
+def test_vehicle_hold_during_navigation_cancels_the_goal(config):
+    class HoldDuringDrive(FakeBridge):
+        async def call(self, op, **kw):
+            result = await super().call(op, **kw)
+            if op == 'navigate':
+                self.state.update(navigation='executing', fcu=dict(connected=True, armed=True, mode='HOLD'))
+            return result
+
+    async def scenario():
+        bridge = HoldDuringDrive()
+        bridge.state['fcu'] = dict(connected=True, armed=True, mode='GUIDED')
+        manager = Manager(catalog(config), bridge, FakeAI(), config['data_dir'])
+        manager.require_armed = True
+        await manager.start(request('inspect'))
+        await manager.runner
+        result = manager.history()[0]
+        assert result['state'] == 'failed' and 'HOLD' in result['message']
+        assert [kw['goal_id'] for op, kw in bridge.calls if op == 'cancel'] == [result['nav_goal_id']]
+        assert not result['photos']
+        await manager.close()
     asyncio.run(scenario())
