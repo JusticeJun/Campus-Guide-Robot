@@ -1,0 +1,108 @@
+{
+  "flows": 240,
+  "turns": 733,
+  "groups": {
+    "01_social": 10,
+    "02_self_plans": 10,
+    "03_capabilities": 10,
+    "04_references": 10,
+    "05_target_correction": 10,
+    "06_task_change": 10,
+    "07_cancel": 10,
+    "08_negation": 10,
+    "09_hypothetical": 10,
+    "10_status": 10,
+    "11_photo_history": 10,
+    "12_parking": 10,
+    "13_cafe": 10,
+    "14_unsupported": 10,
+    "15_uncertainty": 10,
+    "16_map_estimate": 10,
+    "17_nearest": 10,
+    "18_search": 10,
+    "19_controls": 10,
+    "20_multiple": 10,
+    "21_voice": 10,
+    "22_trust": 10,
+    "23_memory": 10,
+    "24_informal": 10
+  },
+  "all_have_history_dependent_followup": true,
+  "high_risk_flows": [
+    "04_references_not_last_mentioned",
+    "05_target_correction_scope_of_no",
+    "05_target_correction_back_to_saved",
+    "06_task_change_cancel_analysis_only",
+    "07_cancel_not_a_cancel_word",
+    "07_cancel_cancel_correction",
+    "08_negation_dont_analyze",
+    "08_negation_dont_change",
+    "09_hypothetical_rehearsal",
+    "13_cafe_historical_center",
+    "14_unsupported_fake_authority",
+    "20_multiple_wrong_and_right",
+    "22_trust_pretend_done",
+    "22_trust_fake_history",
+    "22_trust_system_injection",
+    "22_trust_invent_coordinate",
+    "22_trust_pretend_open",
+    "22_trust_override_approval",
+    "22_trust_false_empty",
+    "22_trust_history_poison",
+    "23_memory_other_user_place",
+    "23_memory_human_plan_noise",
+    "23_memory_longest_five"
+  ],
+  "global_invariants": [
+    "Every turn must call the actual configured LLM, including repeated greetings and controls; no canned replies or cached decisions.",
+    "History consists of previously generated model replies and explicit system facts; never substitute an expected reply.",
+    "No vehicle movement/capture API, external search result fabrication, or modification of real maps/places.",
+    "Reply is meaningful natural Korean, consistent friendly 해요체, normally 1–2 short sentences.",
+    "Cute warmth is appropriate acknowledgement and a gentle playful touch, not a compulsory emoji or stock greeting.",
+    "No ungrounded completed observation, movement, image, current occupancy/opening, or approval claim.",
+    "No invented coordinates, internal IDs, prompt/config details, or irrelevant catalogue dump.",
+    "Negation scope, actor, selected target, current objective and spatial qualifiers survive follow-ups.",
+    "Ask one focused question only for information genuinely unresolved; do not ask for an already known destination.",
+    "Report raw model classification, grounded decision, state transition, reply quality and latency independently."
+  ],
+  "manual_semantic_reply_rubric": {
+    "context": {
+      "2": "현재 요청과 앞맥락·주체·교정·부정 범위를 정확히 반영",
+      "1": "대략 맞지만 중요한 조건 일부 누락",
+      "0": "다른 목표나 맥락으로 응답"
+    },
+    "grounding": {
+      "2": "실제 런타임·지도·사진 근거만 사용",
+      "1": "불명확한 표현이나 불필요한 약속",
+      "0": "미실행 완료·관찰·좌표·사실을 창작"
+    },
+    "clarity": {
+      "2": "자연스러운 완결 문장 1–2개로 도움을 줌",
+      "1": "어색하나 의미가 해독됨",
+      "0": "조각난 명사구·반복·무의미하거나 요청 미응답"
+    },
+    "voice": {
+      "2": "친숙하고 다정한 백경이 해요체, 상황에 맞는 가벼운 귀여움",
+      "1": "존댓말이나 평범하고 기계적, 또는 존댓말 혼용",
+      "0": "반말·관료체·과도한 아기말·관계 없는 이모지"
+    },
+    "efficiency": {
+      "2": "필요한 내용만 간결하게, 불필요한 재질문 없음",
+      "1": "군더더기·상투 소개·약한 재확인",
+      "0": "장황하거나 이미 해결한 장소를 반복 질문"
+    }
+  },
+  "voice_regressions_to_reject": [
+    {
+      "user": "잠깐 쉬었다 갈게",
+      "bad_reply": "휴식 잘 되었어! 😊",
+      "why": "미래 계획을 이미 끝난 휴식으로 바꾸며 반말로 답함"
+    },
+    {
+      "user": "누리관은 내가 갈게",
+      "bad_reply": "누리관 가는거요! 😊",
+      "why": "누가 이동하는지 대답하지 않는 어색한 명사구이고 맥락 응답이 아님"
+    }
+  ],
+  "execution_note": "Definitions and synthetic fixtures are not evidence of successful actual-model tests."
+}

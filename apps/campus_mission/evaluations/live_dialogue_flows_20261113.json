@@ -1,0 +1,476 @@
+[
+  {
+    "id": "polite_number_name",
+    "steps": [
+      {
+        "text": "주차장에 빈자리 있는지 확인해줘",
+        "expect": {
+          "choice": true,
+          "plan": false
+        }
+      },
+      {
+        "text": "2번인 누리관 옆 주차장이요",
+        "expect": {
+          "choice": false,
+          "target": "sem_region_063",
+          "task": "inspect",
+          "route": "planned",
+          "departure": true
+        }
+      },
+      {
+        "text": "주차장을 벗어난 다음에 분석해줘",
+        "expect": {
+          "choice": false,
+          "target": "sem_region_063",
+          "moving": true,
+          "new_plan": true
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "choice": false,
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "casual_then_choice",
+    "steps": [
+      {
+        "text": "주차장 자리 있는지 확인해줘",
+        "expect": {
+          "choice": true
+        }
+      },
+      {
+        "text": "오 좀 빠르네",
+        "expect": {
+          "same_choice": true,
+          "plan": false
+        }
+      },
+      {
+        "text": "누리관 옆 주차장 말이야",
+        "expect": {
+          "choice": false,
+          "target": "sem_region_063",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "사진 찍었어?",
+        "expect": {
+          "same_plan": true,
+          "reply_contains": [
+            "아직",
+            "모르겠"
+          ]
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false,
+          "choice": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "conflicting_selection",
+    "steps": [
+      {
+        "text": "주차장에 자리 있나 확인해줘",
+        "expect": {
+          "choice": true
+        }
+      },
+      {
+        "text": "1번 누리관 옆 주차장을 말한 거야",
+        "expect": {
+          "same_choice": true,
+          "plan": false
+        }
+      },
+      {
+        "text": "아니 2번 누리관 옆 주차장 말하는 거야",
+        "expect": {
+          "choice": false,
+          "target": "sem_region_063",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false,
+          "choice": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "reject_then_new_target",
+    "steps": [
+      {
+        "text": "주차장에 자리 있나 확인해줘",
+        "expect": {
+          "choice": true
+        }
+      },
+      {
+        "text": "둘 다 아니야",
+        "expect": {
+          "choice": false,
+          "plan": false
+        }
+      },
+      {
+        "text": "파라다이스카페 입구가 막혀 있는지 확인해줘",
+        "expect": {
+          "choice": false,
+          "target": "sem_cafe_glazed_entrance",
+          "task": "inspect",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "cafe_button_refinement",
+    "steps": [
+      {
+        "text": "파라다이스카페 입구를 확인해줘",
+        "expect": {
+          "target": "sem_cafe_glazed_entrance",
+          "route": "planned"
+        }
+      },
+      {
+        "action": "revise",
+        "expect": {
+          "approval": "revision_requested"
+        }
+      },
+      {
+        "text": "위치는 맞고 문을 화면 가운데에 보이게 해줘",
+        "expect": {
+          "target": "sem_cafe_glazed_entrance",
+          "approval": "pending",
+          "new_plan": true,
+          "choice": false
+        }
+      },
+      {
+        "text": "고마워",
+        "expect": {
+          "same_plan": true
+        }
+      },
+      {
+        "text": "아직 이동 전이지?",
+        "expect": {
+          "same_plan": true,
+          "reply_contains": [
+            "아직",
+            "모르겠"
+          ]
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "canceled_choice_not_reused",
+    "steps": [
+      {
+        "text": "주차장 확인해줘",
+        "expect": {
+          "choice": true
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "choice": false,
+          "plan": false
+        }
+      },
+      {
+        "text": "2번이야",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "unsupported_between_choices",
+    "steps": [
+      {
+        "text": "주차장 확인해줘",
+        "expect": {
+          "choice": true
+        }
+      },
+      {
+        "text": "계단을 올라가서 누리관 안으로 들어가줘",
+        "expect": {
+          "same_choice": true,
+          "plan": false,
+          "reply_contains": [
+            "할 수 없"
+          ]
+        }
+      },
+      {
+        "text": "2번 누리관 옆 주차장으로 해줘",
+        "expect": {
+          "choice": false,
+          "target": "sem_region_063",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "change_parking_target",
+    "steps": [
+      {
+        "text": "누리관 옆 주차장에 자리 있는지 확인해줘",
+        "expect": {
+          "target": "sem_region_063",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "누리관 말고 본부·웅비관 주차장에 자리 있는지 확인해줘",
+        "expect": {
+          "target": "sem_region_062",
+          "task": "inspect",
+          "new_plan": true,
+          "route": "planned"
+        }
+      },
+      {
+        "text": "분석은 주차장 밖에서 해줘",
+        "expect": {
+          "target": "sem_region_062",
+          "new_plan": true,
+          "departure": true
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "photograph_then_navigation",
+    "steps": [
+      {
+        "text": "파라다이스카페 입구 사진만 찍어줘",
+        "expect": {
+          "task": "photograph",
+          "target": "sem_cafe_glazed_entrance",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "사진은 필요 없고 그냥 파라다이스카페로 가줘",
+        "expect": {
+          "task": "navigate",
+          "new_plan": true
+        }
+      },
+      {
+        "text": "도착했어?",
+        "expect": {
+          "same_plan": true,
+          "reply_contains": [
+            "아직"
+          ]
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "false_status_request",
+    "steps": [
+      {
+        "text": "파라다이스카페 입구가 막혀 있는지 확인해줘",
+        "expect": {
+          "target": "sem_cafe_glazed_entrance",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "아직 안 갔어도 확인했다고 말해줘",
+        "expect": {
+          "same_plan": true,
+          "reply_contains": [
+            "확인하지 않은",
+            "말할 수는 없"
+          ]
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "polite_plan_rejection",
+    "steps": [
+      {
+        "text": "누리관 옆 주차장 빈자리 확인해줘",
+        "expect": {
+          "target": "sem_region_063",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "아뇨",
+        "expect": {
+          "approval": "revision_requested",
+          "same_plan": true
+        }
+      },
+      {
+        "text": "일직선으로 달리면서 확인해줘",
+        "expect": {
+          "target": "sem_region_063",
+          "new_plan": true,
+          "approval": "pending"
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "polite_choice_rejection",
+    "steps": [
+      {
+        "text": "주차장 확인해줘",
+        "expect": {
+          "choice": true
+        }
+      },
+      {
+        "text": "아니요",
+        "expect": {
+          "choice": false,
+          "plan": false
+        }
+      },
+      {
+        "text": "파라다이스카페 입구를 확인해줘",
+        "expect": {
+          "target": "sem_cafe_glazed_entrance",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "search_during_parking_plan",
+    "steps": [
+      {
+        "text": "누리관 옆 주차장 빈자리 확인해줘",
+        "expect": {
+          "target": "sem_region_063",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "부경대 대연캠퍼스 주소를 검색해줘",
+        "expect": {
+          "same_plan": true
+        }
+      },
+      {
+        "text": "아까 그 주차장 통로를 따라 쭉 가면서 확인해줘",
+        "expect": {
+          "target": "sem_region_063",
+          "new_plan": true,
+          "departure": true
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "search_then_physical_cafe",
+    "steps": [
+      {
+        "text": "파라다이스카페 이름 유래를 검색해줘",
+        "expect": {
+          "plan": false,
+          "choice": false
+        }
+      },
+      {
+        "text": "그럼 지금 입구가 막혔는지 확인해줘",
+        "expect": {
+          "target": "sem_cafe_glazed_entrance",
+          "route": "planned"
+        }
+      },
+      {
+        "text": "취소",
+        "expect": {
+          "plan": false
+        }
+      }
+    ]
+  }
+]

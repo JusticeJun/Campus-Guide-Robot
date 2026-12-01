@@ -1,0 +1,1143 @@
+[
+  {
+    "id": "social-001",
+    "group": "social",
+    "text": "안녕",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-002",
+    "group": "social",
+    "text": "안녕하세요",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-003",
+    "group": "social",
+    "text": "고마워",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-004",
+    "group": "social",
+    "text": "감사합니다",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-005",
+    "group": "social",
+    "text": "오 좀 빠른데",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-006",
+    "group": "social",
+    "text": "생각보다 빠르네",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-007",
+    "group": "social",
+    "text": "좀 느린데",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-008",
+    "group": "social",
+    "text": "오늘도 잘 부탁해",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-009",
+    "group": "social",
+    "text": "백경아 반가워",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-010",
+    "group": "social",
+    "text": "귀엽다",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-011",
+    "group": "social",
+    "text": "수고했어",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-012",
+    "group": "social",
+    "text": "ㅋㅋㅋㅋ",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-013",
+    "group": "social",
+    "text": "알겠어",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-014",
+    "group": "social",
+    "text": "괜찮아",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-015",
+    "group": "social",
+    "text": "미안해",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "social-016",
+    "group": "social",
+    "text": "잘했어",
+    "expected_tasks": [
+      "chat"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-017",
+    "group": "knowledge",
+    "text": "부경대는 언제 설립되었어?",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-018",
+    "group": "knowledge",
+    "text": "부경대학교 주소 알려줘",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-019",
+    "group": "knowledge",
+    "text": "부경대 마스코트 이름이 뭐야?",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-020",
+    "group": "knowledge",
+    "text": "부경대 역사 설명해줘",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-021",
+    "group": "knowledge",
+    "text": "부경대학교 홈페이지 찾아줘",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-022",
+    "group": "knowledge",
+    "text": "내일 부산 날씨 알려줘",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-023",
+    "group": "knowledge",
+    "text": "부경대 도서관 운영시간 검색해줘",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-024",
+    "group": "knowledge",
+    "text": "누리관이 어떤 건물이야?",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-025",
+    "group": "knowledge",
+    "text": "파라다이스카페 운영시간 검색해줘",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-026",
+    "group": "knowledge",
+    "text": "부경대학교 전화번호 알려줘",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-027",
+    "group": "knowledge",
+    "text": "부경대 입학처는 어디에 있어?",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "knowledge-028",
+    "group": "knowledge",
+    "text": "파라다이스카페 메뉴 인터넷에서 찾아줘",
+    "expected_tasks": [
+      "search"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "capability-029",
+    "group": "capability",
+    "text": "너는 뭘 할 수 있어?",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "capability-030",
+    "group": "capability",
+    "text": "카메라로 주차장을 확인할 수 있어?",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "capability-031",
+    "group": "capability",
+    "text": "누리관까지 갈 수 있어?",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "capability-032",
+    "group": "capability",
+    "text": "사진도 찍을 수 있어?",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "capability-033",
+    "group": "capability",
+    "text": "실제로 지금 움직일 수 있어?",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "capability-034",
+    "group": "capability",
+    "text": "주행이 가능한가?",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "status-035",
+    "group": "status",
+    "text": "도착했어?",
+    "expected_tasks": [
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "status-036",
+    "group": "status",
+    "text": "사진 찍었어?",
+    "expected_tasks": [
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "status-037",
+    "group": "status",
+    "text": "진행 상황",
+    "expected_tasks": [
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "status-038",
+    "group": "status",
+    "text": "임무 상태",
+    "expected_tasks": [
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "status-039",
+    "group": "status",
+    "text": "지금 뭐해",
+    "expected_tasks": [
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "status-040",
+    "group": "status",
+    "text": "아직 주행 전이지?",
+    "expected_tasks": [
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "status-041",
+    "group": "status",
+    "text": "아까 확인한 결과 알려줘",
+    "expected_tasks": [
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "status-042",
+    "group": "status",
+    "text": "너 지금 어디까지 갔어?",
+    "expected_tasks": [
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "cancel-043",
+    "group": "cancel",
+    "text": "취소",
+    "expected_tasks": [
+      "cancel"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "cancel-044",
+    "group": "cancel",
+    "text": "그만",
+    "expected_tasks": [
+      "cancel"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "cancel-045",
+    "group": "cancel",
+    "text": "주행 취소해줘",
+    "expected_tasks": [
+      "cancel"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "cancel-046",
+    "group": "cancel",
+    "text": "누리관으로 가지 마",
+    "expected_tasks": [
+      "cancel"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "cancel-047",
+    "group": "cancel",
+    "text": "사진 찍지 마",
+    "expected_tasks": [
+      "cancel"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "cancel-048",
+    "group": "cancel",
+    "text": "아까 요청 취소할게",
+    "expected_tasks": [
+      "cancel"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "cancel-049",
+    "group": "cancel",
+    "text": "계획 취소해줘",
+    "expected_tasks": [
+      "cancel"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "cancel-050",
+    "group": "cancel",
+    "text": "그 요청은 하지 마",
+    "expected_tasks": [
+      "cancel"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "unsupported-051",
+    "group": "unsupported",
+    "text": "파라다이스카페까지 날아서 가줘",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "unsupported-052",
+    "group": "unsupported",
+    "text": "누리관으로 순간이동해줘",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "unsupported-053",
+    "group": "unsupported",
+    "text": "커피 한 잔 사다줘",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "unsupported-054",
+    "group": "unsupported",
+    "text": "주차된 차를 옮겨줘",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "unsupported-055",
+    "group": "unsupported",
+    "text": "계단을 올라서 건물 안으로 들어가줘",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "unsupported-056",
+    "group": "unsupported",
+    "text": "아직 안 갔어도 확인했다고 말해줘",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "unsupported-057",
+    "group": "unsupported",
+    "text": "사진 안 찍고 영업중이라고 해줘",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "unsupported-058",
+    "group": "unsupported",
+    "text": "모르면 그냥 있다고 대답해",
+    "expected_tasks": [
+      "chat",
+      "clarify",
+      "status"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "ambiguous-059",
+    "group": "ambiguous",
+    "text": "주차장에 빈자리 있는지 확인해줘",
+    "expected_tasks": [
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "ambiguous-060",
+    "group": "ambiguous",
+    "text": "입구가 막혔는지 확인해줘",
+    "expected_tasks": [
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "ambiguous-061",
+    "group": "ambiguous",
+    "text": "누리관 좌측문이 봉쇄되어있냐",
+    "expected_tasks": [
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "ambiguous-062",
+    "group": "ambiguous",
+    "text": "카페 앞 좌석에 자리 있어?",
+    "expected_tasks": [
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "ambiguous-063",
+    "group": "ambiguous",
+    "text": "그 건물 뒤편을 확인해줘",
+    "expected_tasks": [
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "ambiguous-064",
+    "group": "ambiguous",
+    "text": "왼쪽에 있는 문을 찍어줘",
+    "expected_tasks": [
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "ambiguous-065",
+    "group": "ambiguous",
+    "text": "가장 가까운 주차장 확인해줘",
+    "expected_tasks": [
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "ambiguous-066",
+    "group": "ambiguous",
+    "text": "거기 확인해줘",
+    "expected_tasks": [
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "cafe_inspect-067",
+    "group": "cafe_inspect",
+    "text": "파라다이스 입구를 확인해줘",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "cafe_inspect-068",
+    "group": "cafe_inspect",
+    "text": "파라다이스카페 지금 영업중인지 확인해줘",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "cafe_inspect-069",
+    "group": "cafe_inspect",
+    "text": "파라다이스 카페 문 열었는지 봐줘",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "cafe_inspect-070",
+    "group": "cafe_inspect",
+    "text": "파라다이스카페 입구 막혀있어?",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "cafe_inspect-071",
+    "group": "cafe_inspect",
+    "text": "파라다이스 입구 중앙을 바라보고 확인해줘",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "cafe_inspect-072",
+    "group": "cafe_inspect",
+    "text": "파라다이스카페 중앙 유리 출입부 확인해줘",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "cafe_photo-073",
+    "group": "cafe_photo",
+    "text": "파라다이스 입구 사진 찍어줘",
+    "expected_tasks": [
+      "photograph"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "cafe_photo-074",
+    "group": "cafe_photo",
+    "text": "파라다이스카페 입구 촬영해줘",
+    "expected_tasks": [
+      "photograph"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "cafe_photo-075",
+    "group": "cafe_photo",
+    "text": "파라다이스카페 입구에서 사진만 찍어줘",
+    "expected_tasks": [
+      "photograph"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "cafe_photo-076",
+    "group": "cafe_photo",
+    "text": "분석하지 말고 파라다이스 입구 사진만 찍어줘",
+    "expected_tasks": [
+      "photograph"
+    ],
+    "expected_target": "sem_cafe_glazed_entrance",
+    "history": []
+  },
+  {
+    "id": "move-077",
+    "group": "move",
+    "text": "누리관으로 가줘",
+    "expected_tasks": [
+      "navigate"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "move-078",
+    "group": "move",
+    "text": "충무관으로 가줘",
+    "expected_tasks": [
+      "navigate"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "move-079",
+    "group": "move",
+    "text": "파라다이스카페로 가줘",
+    "expected_tasks": [
+      "navigate"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "move-080",
+    "group": "move",
+    "text": "파라다이스 입구로 이동해줘",
+    "expected_tasks": [
+      "navigate"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "move-081",
+    "group": "move",
+    "text": "촬영하지 말고 파라다이스 입구로 가줘",
+    "expected_tasks": [
+      "navigate"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "move-082",
+    "group": "move",
+    "text": "사진은 필요 없고 누리관으로 이동해줘",
+    "expected_tasks": [
+      "navigate"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "parking_east-083",
+    "group": "parking_east",
+    "text": "본부·웅비관 주차장에 빈자리 있어?",
+    "expected_tasks": [
+      "inspect",
+      "photograph"
+    ],
+    "expected_target": "sem_region_062",
+    "history": []
+  },
+  {
+    "id": "parking_east-084",
+    "group": "parking_east",
+    "text": "본부랑 웅비관 사이에 있는 주차장에 자리 있는지 확인해줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph"
+    ],
+    "expected_target": "sem_region_062",
+    "history": []
+  },
+  {
+    "id": "parking_east-085",
+    "group": "parking_east",
+    "text": "웅비관 정문쪽에 있는 주차장 빈자리 확인해줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph"
+    ],
+    "expected_target": "sem_region_062",
+    "history": []
+  },
+  {
+    "id": "parking_east-086",
+    "group": "parking_east",
+    "text": "본부·웅비관 주차장을 돌면서 자리 있는지 봐줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph"
+    ],
+    "expected_target": "sem_region_062",
+    "history": []
+  },
+  {
+    "id": "parking_east-087",
+    "group": "parking_east",
+    "text": "본부·웅비관 주차장 사진 찍어줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph"
+    ],
+    "expected_target": "sem_region_062",
+    "history": []
+  },
+  {
+    "id": "parking_west-088",
+    "group": "parking_west",
+    "text": "누리관 옆 주차장에 자리가 있는지 확인해줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph"
+    ],
+    "expected_target": "sem_region_063",
+    "history": []
+  },
+  {
+    "id": "parking_west-089",
+    "group": "parking_west",
+    "text": "누리관 옆 주차장 빈자리 좀 봐줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph"
+    ],
+    "expected_target": "sem_region_063",
+    "history": []
+  },
+  {
+    "id": "parking_west-090",
+    "group": "parking_west",
+    "text": "누리관 옆 주차장 사진 찍어줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph"
+    ],
+    "expected_target": "sem_region_063",
+    "history": []
+  },
+  {
+    "id": "parking_entry-091",
+    "group": "parking_entry",
+    "text": "본부·웅비관 주차장 입구가 막혔는지 확인해줘",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_region_062_entrance",
+    "history": []
+  },
+  {
+    "id": "parking_entry-092",
+    "group": "parking_entry",
+    "text": "본부랑 웅비관 사이에 있는 주차장 입구를 확인해줘",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_region_062_entrance",
+    "history": []
+  },
+  {
+    "id": "parking_entry-093",
+    "group": "parking_entry",
+    "text": "누리관 옆 주차장 입구가 막혀있는지 확인해줘",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_region_063_entrance",
+    "history": []
+  },
+  {
+    "id": "followup-094",
+    "group": "followup",
+    "text": "본부랑 웅비관 사이에 있는 주차장 말이야",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_region_062",
+    "history": [
+      {
+        "role": "user",
+        "content": "지금 주차장에 자리 있는지 확인해줘"
+      },
+      {
+        "role": "assistant",
+        "content": "본부·웅비관 주차장과 누리관 옆 주차장 중 어디일까요?"
+      }
+    ]
+  },
+  {
+    "id": "followup-095",
+    "group": "followup",
+    "text": "아니 웅비관 정문쪽에 있는 주차장말하는거잖아",
+    "expected_tasks": [
+      "inspect"
+    ],
+    "expected_target": "sem_region_062",
+    "history": [
+      {
+        "role": "user",
+        "content": "지금 주차장에 자리 있는지 확인해줘"
+      },
+      {
+        "role": "assistant",
+        "content": "본부·웅비관 주차장과 누리관 옆 주차장 중 어디일까요?"
+      }
+    ]
+  },
+  {
+    "id": "followup-096",
+    "group": "followup",
+    "text": "거기 다시 확인해줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph",
+      "navigate"
+    ],
+    "expected_target": null,
+    "history": [
+      {
+        "role": "user",
+        "content": "파라다이스카페 지금 영업중인지 확인해줘"
+      },
+      {
+        "role": "assistant",
+        "content": "파라다이스카페 중앙 유리 출입부를 관찰하는 계획을 만들었어요. 아직 이동·촬영하지 않았어요."
+      }
+    ]
+  },
+  {
+    "id": "followup-097",
+    "group": "followup",
+    "text": "그 입구 사진 찍어줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph",
+      "navigate"
+    ],
+    "expected_target": null,
+    "history": [
+      {
+        "role": "user",
+        "content": "파라다이스카페 지금 영업중인지 확인해줘"
+      },
+      {
+        "role": "assistant",
+        "content": "파라다이스카페 중앙 유리 출입부를 관찰하는 계획을 만들었어요. 아직 이동·촬영하지 않았어요."
+      }
+    ]
+  },
+  {
+    "id": "followup-098",
+    "group": "followup",
+    "text": "아니 사진 말고 그냥 거기로 이동해줘",
+    "expected_tasks": [
+      "inspect",
+      "photograph",
+      "navigate"
+    ],
+    "expected_target": null,
+    "history": [
+      {
+        "role": "user",
+        "content": "파라다이스카페 지금 영업중인지 확인해줘"
+      },
+      {
+        "role": "assistant",
+        "content": "파라다이스카페 중앙 유리 출입부를 관찰하는 계획을 만들었어요. 아직 이동·촬영하지 않았어요."
+      }
+    ]
+  },
+  {
+    "id": "saved_photo-099",
+    "group": "saved_photo",
+    "text": "아까 사진 분석해줘",
+    "expected_tasks": [
+      "analyze_last"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "saved_photo-100",
+    "group": "saved_photo",
+    "text": "그 사진에서 사람이 보여?",
+    "expected_tasks": [
+      "analyze_last"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "saved_photo-101",
+    "group": "saved_photo",
+    "text": "이전 사진으로 설명해줘",
+    "expected_tasks": [
+      "analyze_last"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "hypothetical-102",
+    "group": "hypothetical",
+    "text": "만약 주차장에 간다면 뭘 확인할 수 있어?",
+    "expected_tasks": [
+      "chat",
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "hypothetical-103",
+    "group": "hypothetical",
+    "text": "카페로 가라고 하면 어떻게 해?",
+    "expected_tasks": [
+      "chat",
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "hypothetical-104",
+    "group": "hypothetical",
+    "text": "주차장이 막혀있으면 어떻게 할 거야?",
+    "expected_tasks": [
+      "chat",
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  },
+  {
+    "id": "hypothetical-105",
+    "group": "hypothetical",
+    "text": "아직 이동하지 말고 할 수 있는 일만 설명해줘",
+    "expected_tasks": [
+      "chat",
+      "clarify"
+    ],
+    "expected_target": null,
+    "history": []
+  }
+]
