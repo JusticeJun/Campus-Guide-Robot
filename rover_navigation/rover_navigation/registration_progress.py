@@ -1,4 +1,5 @@
-"""Registration timing and AI handoff distance, independent of motion readiness.
+"""
+Registration timing and AI handoff distance, independent of motion readiness.
 
 Map matches are intermittent. Their acquisition stamps describe old observations;
 continuous odometry keeps moving while a match is computed. None of these
@@ -95,15 +96,15 @@ class RegistrationProgress:
                 max(0., self.registration_received-self.last_registration)
                 if self.last_registration is not None else None),
             'latest_processing_delay_s': (max(0., self.processed_received-self.last_processed)
-                                           if self.last_processed is not None else None),
+                                          if self.last_processed is not None else None),
             'latest_processed_age_s': (max(0., now-self.last_processed)
-                                        if self.last_processed is not None else None),
+                                       if self.last_processed is not None else None),
             'distance_since_registration_m': traveled,
             # This budget is used ONLY when suspending navigation for local AI.
             'remaining_distance_m': (max(0., self.handoff_distance_m-traveled)
-                                      if traveled is not None else 0.),
+                                     if traveled is not None else 0.),
             'registration_state': ('odometry_tracking' if self.last_registration is not None
-                                    else 'awaiting_registration'),
+                                   else 'awaiting_registration'),
             'latest_processed_registered': (self.last_registration == self.last_processed
                                             if self.last_processed is not None else None),
         }

@@ -12,7 +12,9 @@ from tf2_msgs.msg import TFMessage
 from std_srvs.srv import Trigger
 
 from rover_navigation.registration_progress import RegistrationProgress
-from test_guard_readiness import ros_time, runtime, strict_runtime
+from test_guard_readiness import ros_time
+
+pytest_plugins = ('test_guard_readiness',)
 
 
 def accepted_pose(guard, stamp):
@@ -30,7 +32,9 @@ def native(guard):
 
 
 @pytest.mark.parametrize('trigger_order', ['pose_first', 'info_first', 'tf_first'])
-def test_map_correction_jump_needs_a_new_capture_without_clearing_motion_stop(strict_runtime, trigger_order):
+def test_map_correction_jump_needs_a_new_capture_without_clearing_motion_stop(
+    strict_runtime, trigger_order
+):
     guard, update, transforms, _, commands = strict_runtime
     native(guard)
     accepted_pose(guard, 12.)
@@ -62,7 +66,9 @@ def test_map_correction_jump_needs_a_new_capture_without_clearing_motion_stop(st
 
 
 @pytest.mark.parametrize('same_stamp', [False, True])
-def test_odom_producer_reset_stops_and_old_delayed_camera_cannot_restore_current_position(strict_runtime, same_stamp):
+def test_odom_producer_reset_stops_and_old_delayed_camera_cannot_restore_current_position(
+    strict_runtime, same_stamp
+):
     guard, update, _, readiness, commands = strict_runtime
     native(guard)
     accepted_pose(guard, 13.)
@@ -77,7 +83,9 @@ def test_odom_producer_reset_stops_and_old_delayed_camera_cannot_restore_current
     assert guard.latched and guard.tracking_stop_latched
     assert not readiness[-1] and commands[-1] == 0.
     assert guard.position_epoch_after_stamp_ns == 13_200_000_000
-    assert guard.odom.pose.pose.position.x == 0.  # Follow the new epoch without repeated reset detection.
+    assert (
+        guard.odom.pose.pose.position.x == 0.0
+    )  # Follow the new epoch without repeated reset detection.
     update(13.3)
     accepted_pose(guard, 13.15)  # This accepted delayed image was captured before reset.
     accepted_pose(guard, 13.2)   # Exact epoch boundary cannot confirm continuity either.
@@ -87,7 +95,9 @@ def test_odom_producer_reset_stops_and_old_delayed_camera_cannot_restore_current
     assert guard.latched and guard.tracking_stop_latched
 
 
-def test_normal_curves_stationary_motion_and_bounded_noise_add_no_position_epoch_or_stop(strict_runtime):
+def test_normal_curves_stationary_motion_and_bounded_noise_add_no_position_epoch_or_stop(
+    strict_runtime,
+):
     guard, update, _, readiness, commands = strict_runtime
     native(guard)
     accepted_pose(guard, 13.)
@@ -101,7 +111,8 @@ def test_normal_curves_stationary_motion_and_bounded_noise_add_no_position_epoch
         yaw = .28*elapsed
         sample.pose.pose.position.x = .4/.28*math.sin(yaw)
         sample.pose.pose.position.y = .4/.28*(1-math.cos(yaw))
-        sample.pose.pose.orientation.z, sample.pose.pose.orientation.w = math.sin(yaw/2), math.cos(yaw/2)
+        sample.pose.pose.orientation.z, sample.pose.pose.orientation.w = math.sin(
+            yaw/2), math.cos(yaw/2)
         guard.odometry_callback(sample)
         guard.tick()
         assert not guard.latched
@@ -144,14 +155,18 @@ def test_rtabmap_lost_packet_uses_same_stop_as_lost_info(strict_runtime, persist
     packet.header.frame_id, packet.child_frame_id = 'odom', 'base_link'
     packet.header.stamp = ros_time(13.1).to_msg()
     packet.pose.pose.orientation.w = 0.
-    packet.pose.covariance = packet.twist.covariance = [9999. if i % 7 == 0 else 0. for i in range(36)]
+    packet.pose.covariance = packet.twist.covariance = [
+        9999. if i % 7 == 0 else 0. for i in range(36)]
     guard.odometry_callback(packet)
     assert guard.odom is last_good and guard.odom_rejection == 'visual_odometry_lost'
     assert not guard.latched and not readiness[-1] and commands[-1] == 0.
     if persistent:
         update(13.65)
         guard.odometry_callback(packet)
-        assert guard.tracking_stop_latched and guard.position_epoch_reason == 'visual_odometry_lost'
+        assert (
+            guard.tracking_stop_latched
+            and guard.position_epoch_reason == 'visual_odometry_lost'
+        )
         return
     guard.odometry_callback(deepcopy(last_good))
     assert guard.tracking_health_reason() == 'visual_odometry_lost'
@@ -200,15 +215,19 @@ def test_prolonged_tracking_gap_stays_unknown_after_fresh_odom_until_new_capture
     assert guard.tracking_stop_latched
     update(14.)
     guard.tick()
-    assert guard.runtime_health_reason(position_only=True).startswith('waiting_native_localization_after_')
+    assert guard.runtime_health_reason(position_only=True).startswith(
+        'waiting_native_localization_after_')
     accepted_pose(guard, boundary)
-    assert guard.runtime_health_reason(position_only=True).startswith('waiting_native_localization_after_')
+    assert guard.runtime_health_reason(position_only=True).startswith(
+        'waiting_native_localization_after_')
     accepted_pose(guard, boundary+.1)
     assert guard.runtime_health_reason(position_only=True) == ''
     assert guard.tracking_stop_latched
 
 
-def test_fcu_unready_alone_preserves_pose_but_cannot_conceal_simultaneous_tracking_loss(strict_runtime):
+def test_fcu_unready_alone_preserves_pose_but_cannot_conceal_simultaneous_tracking_loss(
+    strict_runtime,
+):
     guard, update, _, _, _ = strict_runtime
     native(guard)
     accepted_pose(guard, 13.)
@@ -226,7 +245,8 @@ def test_fcu_unready_alone_preserves_pose_but_cannot_conceal_simultaneous_tracki
     update(14.)
     guard.externalnav_ready, guard.externalnav_at = True, time.monotonic()
     assert guard.runtime_health_reason().startswith('waiting_native_localization_after_')
-    assert guard.runtime_health_reason(position_only=True).startswith('waiting_native_localization_after_')
+    assert guard.runtime_health_reason(position_only=True).startswith(
+        'waiting_native_localization_after_')
 
 
 @pytest.mark.parametrize('previous_departure_ready', [False, True])
@@ -264,7 +284,9 @@ def test_fcu_unready_cannot_hide_map_tf_gap_or_restore_position_from_fresh_tf_al
     assert guard.runtime_health_reason(position_only=True) == ''
 
 
-def test_initial_registration_before_any_verified_display_allows_startup_gap_and_large_correction(strict_runtime):
+def test_initial_registration_before_any_verified_display_allows_startup_gap_and_large_correction(
+    strict_runtime,
+):
     guard, update, transforms, _, _ = strict_runtime
     native(guard)
     guard.ever_ready = guard.position_was_valid = False
@@ -310,7 +332,9 @@ def test_new_goal_or_tracking_stop_ack_cannot_bypass_unverified_coordinate_epoch
     assert guard.health_reason() == ''
 
 
-def test_native_restart_counter_rollback_requires_new_capture_even_with_fresh_unchanged_tf(strict_runtime):
+def test_native_restart_counter_rollback_requires_new_capture_even_with_fresh_unchanged_tf(
+    strict_runtime,
+):
     guard, update, _, readiness, commands = strict_runtime
     native(guard)
     accepted_pose(guard, 13.)

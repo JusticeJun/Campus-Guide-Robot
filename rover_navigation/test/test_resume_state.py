@@ -25,8 +25,8 @@ def room_scan(count=96):
     for i in range(count):
         a = msg.angle_min+i*msg.angle_increment
         c, s = math.cos(a), math.sin(a)
-        msg.ranges.append(min((5/c if c > 0 else -3/c) if abs(c)>1e-8 else math.inf,
-                              (3/s if s > 0 else -2/s) if abs(s)>1e-8 else math.inf))
+        msg.ranges.append(min((5/c if c > 0 else -3/c) if abs(c) > 1e-8 else math.inf,
+                              (3/s if s > 0 else -2/s) if abs(s) > 1e-8 else math.inf))
     return msg
 
 
@@ -51,18 +51,28 @@ def test_claim_is_single_use_and_retains_original_map_pose(checkpoint):
     assert saved.with_suffix('.consumed.yaml').is_file()
 
 
-@pytest.mark.parametrize('change', ['boot', 'age', 'future', 'map', 'db', 'frame', 'scan', 'budget', 'disabled'])
+@pytest.mark.parametrize('change', ['boot', 'age', 'future',
+                         'map', 'db', 'frame', 'scan', 'budget', 'disabled'])
 def test_invalid_handoff_cannot_authorize_resume(checkpoint, change):
     db, grid, saved, data = checkpoint
-    if change == 'boot': data['boot_id'] = 'previous boot'
-    if change == 'age': data['captured_monotonic'] -= 1801
-    if change == 'future': data['captured_monotonic'] += 60
-    if change == 'map': grid.write_text('another map')
-    if change == 'db': db.write_bytes(b'updated source DB')
-    if change == 'frame': data['base_frame_id'] = 'camera_link'
-    if change == 'scan': data['scan']['ranges'] = [None]*96
-    if change == 'budget': data['distance_budget_m'] = 31.
-    if change == 'disabled': data['enabled'] = False
+    if change == 'boot':
+        data['boot_id'] = 'previous boot'
+    if change == 'age':
+        data['captured_monotonic'] -= 1801
+    if change == 'future':
+        data['captured_monotonic'] += 60
+    if change == 'map':
+        grid.write_text('another map')
+    if change == 'db':
+        db.write_bytes(b'updated source DB')
+    if change == 'frame':
+        data['base_frame_id'] = 'camera_link'
+    if change == 'scan':
+        data['scan']['ranges'] = [None]*96
+    if change == 'budget':
+        data['distance_budget_m'] = 31.
+    if change == 'disabled':
+        data['enabled'] = False
     saved.write_text(yaml.safe_dump(data))
     assert claim_resume(saved, db, grid) == {}
     assert not saved.exists()
@@ -71,14 +81,18 @@ def test_invalid_handoff_cannot_authorize_resume(checkpoint, change):
 def test_scan_allows_small_noise_and_rejects_movement_missing_geometry_and_parallel_walls():
     reference = scan_signature(room_scan())
     current = copy.deepcopy(reference)
-    current['ranges'] = [r+.02*math.sin(i) if r is not None else None for i, r in enumerate(current['ranges'])]
+    current['ranges'] = [
+        r + 0.02 * math.sin(i) if r is not None else None
+        for i, r in enumerate(current['ranges'])
+    ]
     assert scans_agree(reference, current)
     current['ranges'] = [r+.25 if r is not None else None for r in reference['ranges']]
     assert not scans_agree(reference, current)
     current['ranges'] = [None]*60+reference['ranges'][60:]
     assert not scans_agree(reference, current)
     corridor = copy.deepcopy(reference)
-    corridor['ranges'] = [abs(2/math.sin(a)) if abs(math.sin(a)) > .25 else None for a in corridor['angles']]
+    corridor['ranges'] = [abs(2/math.sin(a)) if abs(math.sin(a))
+                          > .25 else None for a in corridor['angles']]
     assert not scans_agree(corridor, corridor)
     circle = copy.deepcopy(reference)
     circle['ranges'] = [3.]*96
@@ -92,7 +106,9 @@ def test_driver_ray_count_changes_do_not_look_like_motion():
 def resume_guard(data, monkeypatch):
     node = object.__new__(LocalizationGuard)
     clock = [100.]
-    monkeypatch.setattr('rover_navigation.localization_guard_node.time.monotonic', lambda: clock[0])
+    monkeypatch.setattr(
+        'rover_navigation.localization_guard_node.time.monotonic', lambda: clock[0]
+    )
     data = copy.deepcopy(data)
     data['captured_monotonic'] = 90.
     node.resume_checkpoint = data
@@ -121,15 +137,21 @@ def test_live_stationary_scan_restores_pose_without_native_registration(checkpoi
     assert not node.native_localization_initialized  # No fabricated RTAB event.
 
 
-@pytest.mark.parametrize('bad', ['moving', 'pose', 'tracking', 'stale', 'repeated_stamp', 'changed_scan'])
+@pytest.mark.parametrize('bad', ['moving', 'pose', 'tracking',
+                         'stale', 'repeated_stamp', 'changed_scan'])
 def test_live_validation_cannot_be_bypassed_by_a_valid_saved_file(checkpoint, monkeypatch, bad):
     node, clock, tf = resume_guard(checkpoint[3], monkeypatch)
-    if bad == 'moving': node.odom.twist.twist.linear.x = .1
-    if bad == 'pose': tf.transform.translation.x += .5
-    if bad == 'tracking': node.tracking_health_reason = lambda: 'visual_odometry_lost'
-    if bad == 'stale': node.fresh = lambda *a, **k: False
+    if bad == 'moving':
+        node.odom.twist.twist.linear.x = .1
+    if bad == 'pose':
+        tf.transform.translation.x += .5
+    if bad == 'tracking':
+        node.tracking_health_reason = lambda: 'visual_odometry_lost'
+    if bad == 'stale':
+        node.fresh = lambda *a, **k: False
     scan = room_scan()
-    if bad == 'changed_scan': scan.ranges = [r+.3 for r in scan.ranges]
+    if bad == 'changed_scan':
+        scan.ranges = [r+.3 for r in scan.ranges]
     for i in range(5):
         clock[0] = 100.+i*.2
         scan.header.stamp.nanosec = 0 if bad == 'repeated_stamp' else 100000000*i

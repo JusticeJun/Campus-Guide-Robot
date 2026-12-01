@@ -43,8 +43,10 @@ def test_mapping_disables_camera_auto_reset_even_with_pinned_override(tmp_path, 
 
 
 @pytest.mark.parametrize('sensors,topic', [('rgbd', '/rtabmap/odom_info_lite'),
-                                         ('rgbd_lidar', '/vo/odom_info_lite')])
-def test_mapping_display_uses_camera_health_and_private_2d_layout(tmp_path, monkeypatch, sensors, topic):
+                                           ('rgbd_lidar', '/vo/odom_info_lite')])
+def test_mapping_display_uses_camera_health_and_private_2d_layout(
+    tmp_path, monkeypatch, sensors, topic
+):
     monkeypatch.setenv('ROS_HOME', str(tmp_path / 'ros'))
     result, commands = expand(tmp_path / 'map', sensors=sensors, rtabmap_viz='true')
     assert result == 0

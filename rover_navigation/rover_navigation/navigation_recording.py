@@ -51,17 +51,32 @@ def recording_actions(session, profile, runtime, record_camera):
         '/navigate_to_pose/_action/feedback',
         '/navigate_through_poses/_action/status',
         '/navigate_through_poses/_action/feedback',
-        '/scan_raw', '/scan_front', '/scan_front_safety',
-        '/vo/odom', '/vo/odom_info_lite', '/lio/odom',
-        '/lio/odom_info_lite', '/odometry/filtered',
-        '/localization/visual_measurement', '/localization/lidar_measurement',
-        '/localization/lateral_constraint', '/localization/fcu_gyro',
-        '/localization/odom_info', '/localization/fusion_status',
-        '/navigation/localization_state', '/navigation/stop_latched',
-        '/navigation/operator_paused', '/navigation/recording_status', '/external_navigation/status',
-        '/external_navigation/ready', '/external_navigation/drive_state', '/cmd_vel_vehicle',
-        '/global_costmap/costmap_updates', '/local_costmap/costmap_updates',
-        '/local_costmap/published_footprint', '/behavior_tree_log',
+        '/scan_raw',
+        '/scan_front',
+        '/scan_front_safety',
+        '/vo/odom',
+        '/vo/odom_info_lite',
+        '/lio/odom',
+        '/lio/odom_info_lite',
+        '/odometry/filtered',
+        '/localization/visual_measurement',
+        '/localization/lidar_measurement',
+        '/localization/lateral_constraint',
+        '/localization/fcu_gyro',
+        '/localization/odom_info',
+        '/localization/fusion_status',
+        '/navigation/localization_state',
+        '/navigation/stop_latched',
+        '/navigation/operator_paused',
+        '/navigation/recording_status',
+        '/external_navigation/status',
+        '/external_navigation/ready',
+        '/external_navigation/drive_state',
+        '/cmd_vel_vehicle',
+        '/global_costmap/costmap_updates',
+        '/local_costmap/costmap_updates',
+        '/local_costmap/published_footprint',
+        '/behavior_tree_log',
     ]
     topics.append(profile['camera_info_topic'])
     imu_topic = runtime['rtabmap'].get('imu_topic')
@@ -90,7 +105,19 @@ def recording_actions(session, profile, runtime, record_camera):
             *dict.fromkeys(topics),
         ],
     )
-    return [recorder, RegisterEventHandler(OnProcessExit(
-        target_action=recorder,
-        on_exit=[LogInfo(msg='Diagnostic recorder exited; see bag_status.json. Navigation continues.')],
-    ))]
+    return [
+        recorder,
+        RegisterEventHandler(
+            OnProcessExit(
+                target_action=recorder,
+                on_exit=[
+                    LogInfo(
+                        msg=(
+                            'Diagnostic recorder exited; see '
+                            'bag_status.json. Navigation continues.'
+                        )
+                    )
+                ],
+            )
+        ),
+    ]

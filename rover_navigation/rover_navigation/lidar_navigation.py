@@ -154,7 +154,8 @@ def cache_static_planner_heuristic(params, needs_route):
 
 
 def configure_navigation_planning(params, *, lidar_obstacles, needs_route=False):
-    """Resolve the same planner/footprint policy for launch and offline reviews.
+    """
+    Resolve the same planner/footprint policy for launch and offline reviews.
 
     Apply this before removing live sensor layers in a static-map benchmark.
     Loading nav2_rtab.yaml alone leaves the camera-only forward model selected.

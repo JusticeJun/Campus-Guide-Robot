@@ -48,7 +48,8 @@ class ReverseTravelBudget:
 
 
 class AccelerationLimiter:
-    """Ramp outgoing motion, including resumes after downstream safety stops.
+    """
+    Ramp outgoing motion, including resumes after downstream safety stops.
 
     Decreases and zero bypass the ramp. Scale yaw with speed to keep the
     requested curvature. Do not accumulate acceleration credit during stalls.
@@ -79,7 +80,10 @@ class AccelerationLimiter:
 def apply_speed_policy(params, turn_speed=MINIMUM_TURN_SPEED):
     """Use native RPP curvature regulation; allow a bounded field comparison."""
     turn_speed = float(turn_speed)
-    if not math.isfinite(turn_speed) or not MINIMUM_TURN_SPEED <= turn_speed <= MAXIMUM_FORWARD_SPEED:
+    if (
+        not math.isfinite(turn_speed)
+        or not MINIMUM_TURN_SPEED <= turn_speed <= MAXIMUM_FORWARD_SPEED
+    ):
         raise ValueError('turn_speed_m_s must be between 0.28 and 0.4 m/s')
     controller = params['controller_server']['ros__parameters']['FollowPath']
     if controller['plugin'] != (

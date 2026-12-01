@@ -39,7 +39,7 @@ def test_loads_only_original_accepted_capture_pose_and_keeps_odometry_as_evidenc
 
 
 @pytest.mark.parametrize('change', ['database', 'occupancy', 'evidence', 'frame', 'pose',
-                                  'timestamp', 'future', 'version', 'malformed', 'oversized'])
+                                    'timestamp', 'future', 'version', 'malformed', 'oversized'])
 def test_wrong_map_unverified_pose_and_invalid_records_cannot_become_search_hints(saved, change):
     filename, database, occupancy, _, _, _, _ = saved
     data = json.loads(filename.read_text())
@@ -68,9 +68,12 @@ def test_wrong_map_unverified_pose_and_invalid_records_cannot_become_search_hint
     assert load_last_localization(filename, database, occupancy)[0] == ''
 
 
-def test_failed_atomic_replace_preserves_previous_observation_and_removes_temporary_file(saved, monkeypatch):
+def test_failed_atomic_replace_preserves_previous_observation_and_removes_temporary_file(
+    saved, monkeypatch
+):
     filename, _, _, identity, capture, now, pose = saved
     previous = filename.read_bytes()
+
     def fail(*args):
         raise OSError('simulated flash failure')
     monkeypatch.setattr('rover_navigation.startup_pose.os.replace', fail)
@@ -92,6 +95,7 @@ def test_save_uses_startup_identity_cache_without_reopening_any_map_file(saved, 
     filename, database, occupancy, identity, capture, now, pose = saved
     database.unlink()
     occupancy.unlink()
+
     def forbidden(*args):
         raise AssertionError('map identity must be cached before driving')
     monkeypatch.setattr('rover_navigation.startup_pose.map_identity', forbidden)
@@ -99,11 +103,14 @@ def test_save_uses_startup_identity_cache_without_reopening_any_map_file(saved, 
     assert json.loads(filename.read_text())['captured_stamp_ns'] == capture+1
 
 
-def test_background_flash_write_cannot_block_submission_and_queue_keeps_latest_only(saved, monkeypatch):
+def test_background_flash_write_cannot_block_submission_and_queue_keeps_latest_only(
+    saved, monkeypatch
+):
     filename, _, _, identity, capture, now, pose = saved
     entered, release = threading.Event(), threading.Event()
     written = []
     main_thread = threading.current_thread()
+
     def slow_write(filename, source, pose, stamp, received, odometry):
         assert threading.current_thread() is not main_thread
         written.append(stamp)

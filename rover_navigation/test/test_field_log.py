@@ -42,12 +42,15 @@ def test_async_disk_stall_drops_diagnostics_without_blocking_producer(tmp_path, 
     assert trace.dropped >= 98
     release.set()
     trace.close()
-    lines = [json.loads(line) for p in tmp_path.glob('trace.*.jsonl') for line in p.read_text().splitlines()]
+    lines = [json.loads(line) for p in tmp_path.glob('trace.*.jsonl')
+             for line in p.read_text().splitlines()]
     assert any(line['logging_dropped'] >= 98 for line in lines)
 
 
 def test_trace_disk_error_is_reported_and_never_raised_to_callback(tmp_path, monkeypatch):
-    monkeypatch.setattr('rover_navigation.field_log.shutil.disk_usage', lambda p: SimpleNamespace(free=0))
+    monkeypatch.setattr(
+        'rover_navigation.field_log.shutil.disk_usage', lambda p: SimpleNamespace(free=0)
+    )
     trace = AsyncTrace(tmp_path)
     trace.write({'event': 'start'})
     trace.close()
@@ -66,16 +69,23 @@ def test_nonfinite_sensor_values_remain_valid_json(tmp_path):
 
 def test_bag_low_disk_never_starts_child(tmp_path, monkeypatch):
     monkeypatch.setattr(field_bag.shutil, 'disk_usage', lambda p: SimpleNamespace(free=0))
-    monkeypatch.setattr(field_bag.subprocess, 'Popen', lambda *a, **k: (_ for _ in ()).throw(AssertionError('must not start')))
+    monkeypatch.setattr(field_bag.subprocess, 'Popen', lambda *a, **
+                        k: (_ for _ in ()).throw(AssertionError('must not start')))
     assert field_bag.record(['unused'], tmp_path) == 0
     assert json.loads((tmp_path/'bag_status.json').read_text())['reason'] == 'low_disk_space'
 
 
 def test_bag_shutdown_on_low_disk_signals_only_its_own_recorder(tmp_path, monkeypatch):
     calls = iter([100, 100, 0, 0, 0])
-    monkeypatch.setattr(field_bag.shutil, 'disk_usage', lambda p: SimpleNamespace(free=next(calls, 0)))
-    command = [sys.executable, '-c',
-               'import signal,time,sys; signal.signal(signal.SIGINT,lambda *a:sys.exit(0)); time.sleep(10)']
+    monkeypatch.setattr(
+        field_bag.shutil, 'disk_usage', lambda p: SimpleNamespace(free=next(calls, 0))
+    )
+    command = [
+        sys.executable,
+        '-c',
+        'import signal,time,sys; signal.signal(signal.SIGINT,lambda '
+        '*a:sys.exit(0)); time.sleep(10)',
+    ]
     assert field_bag.record(command, tmp_path, min_free=50, interval=.1) == 0
     status = json.loads((tmp_path/'bag_status.json').read_text())
     assert status['state'] == 'stopped' and status['reason'] == 'low_disk_space'
@@ -211,9 +221,14 @@ def test_review_reports_long_stop_and_missing_data_without_claiming_failure(tmp_
     directory.mkdir()
     lines = []
     for second in range(5):
-        samples = {'/navigation/status': {'rx_age_s': 0., 'status': 'obstacle_wait'},
-                   '/odom': {'rx_age_s': 0., 'vx': 0.},
-                   '/navigate_through_poses/_action/status': {'rx_age_s': 0., 'goals': [{'status': 2}]}}
+        samples = {
+            '/navigation/status': {'rx_age_s': 0.0, 'status': 'obstacle_wait'},
+            '/odom': {'rx_age_s': 0.0, 'vx': 0.0},
+            '/navigate_through_poses/_action/status': {
+                'rx_age_s': 0.0,
+                'goals': [{'status': 2}],
+            },
+        }
         lines.append(json.dumps({'time_ns': (100+second)*10**9, 'samples': samples}))
     (directory/'trace.000000.jsonl').write_text('\n'.join(lines)+'\n')
     data = review(tmp_path)

@@ -70,7 +70,9 @@ def test_camera_override_on_lidar_map_uses_visual_pose_and_keeps_collision_monit
     for name in ('--Reg/Strategy', '--RGBD/ProximityPathMaxNeighbors'):
         assert [tokens[i+1] for i, token in enumerate(tokens) if token == name][-1] == '0'
     assert process(commands, 'rgbd_odometry')[1]['publish_tf']
-    assert not {'fusion_inputs', 'icp_odometry', 'ekf_node'} & {Path(cmd[0]).name for cmd, _ in commands}
+    assert not {'fusion_inputs', 'icp_odometry', 'ekf_node'} & {
+        Path(cmd[0]).name for cmd, _ in commands
+    }
     process(commands, 'collision_monitor')
     assert process(commands, 'pixhawk_command_adapter')[1]['require_scan']
     assert process(commands, 'localization_guard')[1]['tracking_loss_grace_s'] == 2.0
@@ -118,7 +120,8 @@ def test_integrated_fusion_delivers_camera_frames_in_process(tmp_path, mode):
     for name in ('imu_filter_madgwick_node', 'icp_odometry', 'ekf_node', 'fusion_inputs'):
         process(commands, name)
     transforms = [cmd for cmd, _ in commands if Path(cmd[0]).name == 'static_transform_publisher']
-    assert sorted(cmd[cmd.index('--child-frame-id') + 1] for cmd in transforms) == ['camera_link', 'laser']
+    assert sorted(cmd[cmd.index('--child-frame-id') + 1]
+                  for cmd in transforms) == ['camera_link', 'laser']
     # The validated local frame remains separate from global map matching.
     rtab_cmd, _ = process(commands, 'rtabmap')
     assert 'rgbd_image:=/vo/odom_rgbd_image_relay' in rtab_cmd
@@ -245,7 +248,8 @@ def expand(tmp_path, *, copy_result=0, memory_seeded=True, memory_result=0, nati
         for description in action._LoadComposableNodes__composable_node_descriptions:
             request = get_composable_node_load_request(description, context)
             params = {p.name: Parameter.from_parameter_msg(p).value for p in request.parameters}
-            extras = {p.name: Parameter.from_parameter_msg(p).value for p in request.extra_arguments}
+            extras = {p.name: Parameter.from_parameter_msg(
+                p).value for p in request.extra_arguments}
             cmd = [request.plugin_name, *request.remap_rules]
             cmd.extend(f'{key}:={str(value).lower()}' for key, value in extras.items())
             commands.append((cmd, params))
@@ -786,15 +790,16 @@ def test_standard_pose_tool_can_operate_before_localization():
 
 def test_ai_resume_hint_has_priority_without_overriding_native_registration(tmp_path):
     write_startup_fixture(tmp_path)
-    source=tmp_path/'map'
-    data=yaml.safe_load((source/'startup_pose.yaml').read_text())
-    data.update(pose=[3,4,0,0,0,1.2],expires_at=4102444800)
-    hint=source/'ai_resume_pose.yaml';hint.write_text(yaml.safe_dump(data))
-    result,commands=expand(tmp_path,startup_pose_file=str(hint))
-    assert result==0
-    _,rtab=process(commands,'rtabmap')
-    _,guard=process(commands,'localization_guard')
-    assert rtab['initial_pose']=='3 4 0 0 0 1.2'
+    source = tmp_path/'map'
+    data = yaml.safe_load((source/'startup_pose.yaml').read_text())
+    data.update(pose=[3, 4, 0, 0, 0, 1.2], expires_at=4102444800)
+    hint = source/'ai_resume_pose.yaml'
+    hint.write_text(yaml.safe_dump(data))
+    result, commands = expand(tmp_path, startup_pose_file=str(hint))
+    assert result == 0
+    _, rtab = process(commands, 'rtabmap')
+    _, guard = process(commands, 'localization_guard')
+    assert rtab['initial_pose'] == '3 4 0 0 0 1.2'
     assert guard['native_localization_only'] is True
 
 
@@ -802,7 +807,8 @@ def test_service_runs_only_used_nav2_components(tmp_path):
     result, commands = expand(tmp_path, mode='drive')
     assert result == 0
     names = [Path(cmd[0]).name for cmd, _ in commands]
-    for name in ('controller_server', 'planner_server', 'bt_navigator', 'behavior_server', 'velocity_smoother'):
+    for name in ('controller_server', 'planner_server', 'bt_navigator',
+                 'behavior_server', 'velocity_smoother'):
         assert names.count(name) == 1
     assert 'smoother_server' not in names and 'waypoint_follower' not in names
     process(commands, 'static_clearance')
@@ -852,8 +858,13 @@ def test_web_cold_start_uses_fixed_pose_over_unverified_handoff_and_last_match(t
     last = tmp_path / 'last.json'
     now = time.time_ns()
     save_last_localization(last, data['source'], [20., -4., 0., 0., 0., -.8], now, now)
-    result, commands = expand(tmp_path, mode='drive', startup_pose_file=str(fixed),
-                              resume_checkpoint_file=str(resume), last_localization_hint_file=str(last))
+    result, commands = expand(
+        tmp_path,
+        mode='drive',
+        startup_pose_file=str(fixed),
+        resume_checkpoint_file=str(resume),
+        last_localization_hint_file=str(last),
+    )
     assert result == 0
     assert process(commands, 'rtabmap')[1]['initial_pose'] == '0 0 0 0 0 0'
     assert json.loads(process(commands, 'localization_guard')[1]['resume_checkpoint']) == {}

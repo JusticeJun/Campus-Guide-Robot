@@ -77,7 +77,8 @@ class StaticClearance(Node):
         output.header, output.info = msg.header, msg.info
         output.data.frombytes(cells)
         self.publisher.publish(output)
-        self.get_logger().info(f'Known-space navigation map ready; extra obstacle margin: {self.margin:.2f} m')
+        self.get_logger().info(
+            f'Known-space navigation map ready; extra obstacle margin: {self.margin:.2f} m')
 
 
 def main(args=None):

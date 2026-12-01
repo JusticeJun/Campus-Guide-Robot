@@ -265,8 +265,8 @@ def feedback_bridge(vx=0.0, vy=0.0):
     bridge.velocity.twist.linear.x, bridge.velocity.twist.linear.y = vx, vy
     bridge.velocity_at = bridge.estimator_at = 10.
     bridge.estimator = EstimatorStatus(attitude_status_flag=True,
-                                      velocity_horiz_status_flag=True,
-                                      pos_horiz_rel_status_flag=True)
+                                       velocity_horiz_status_flag=True,
+                                       pos_horiz_rel_status_flag=True)
     bridge.health = SimpleNamespace(last=SimpleNamespace(velocity=np.zeros(3)))
     bridge.get_clock = lambda: SimpleNamespace(now=lambda: Time(seconds=10.))
     bridge.speed_error = 123.
@@ -546,8 +546,13 @@ def test_coordinate_reinitialization_requires_disarmed_stable_input_and_new_epoc
         else:
             assert not node.fault and not node.coordinate_fault and node.reset_counter == 26
             assert (tmp_path/'reset').read_text() == '26'
-            assert not node.deferred and not node.pending_odom and not node.pending_info and rejected and published == [
-                False]
+            assert (
+                not node.deferred
+                and not node.pending_odom
+                and not node.pending_info
+                and rejected
+                and published == [False]
+            )
 
 
 def test_future_camera_pair_waits_for_its_original_stamp(monkeypatch):
@@ -557,7 +562,9 @@ def test_future_camera_pair_waits_for_its_original_stamp(monkeypatch):
     node = object.__new__(ExternalNavigation)
     clock = [10.]
     node.get_clock = lambda: SimpleNamespace(now=lambda: Time(seconds=clock[0]))
-    monkeypatch.setattr('rover_navigation.external_navigation_node.time.monotonic', lambda: clock[0])
+    monkeypatch.setattr(
+        'rover_navigation.external_navigation_node.time.monotonic', lambda: clock[0]
+    )
     node.health = StreamHealth(max_gap_s=.6, max_sample_age_s=.6)
     node.pending_odom, node.pending_info = {}, {}
     node.deferred = deque()
@@ -590,7 +597,8 @@ def test_future_camera_pair_waits_for_its_original_stamp(monkeypatch):
 
 
 @pytest.mark.parametrize('stream', ['estimator', 'velocity', 'delayed_stamp'])
-@pytest.mark.parametrize('end', ['recovered', 'expired', 'speed_fault', 'ekf_fault', 'alternating'])
+@pytest.mark.parametrize('end', ['recovered', 'expired',
+                         'speed_fault', 'ekf_fault', 'alternating'])
 def test_late_feedback_preserves_goal_only_during_bounded_pause(
         stream, end, strict_runtime, hold_adapter):
     guard, update, _, readiness, commands = strict_runtime
@@ -665,7 +673,9 @@ def test_late_feedback_preserves_goal_only_during_bounded_pause(
         update(17.2)
         guard.goal_started = Time(seconds=12., clock_type=guard.get_clock().now().clock_type)
         guard.route_map = None
-        guard.update_path(Header(frame_id='map', stamp=guard.get_clock().now().to_msg()), lambda: True)
+        guard.update_path(
+            Header(frame_id='map', stamp=guard.get_clock().now().to_msg()), lambda: True
+        )
         cmd = Twist()
         cmd.linear.x = .3
         guard.command_callback(cmd)

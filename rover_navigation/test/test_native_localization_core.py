@@ -28,7 +28,8 @@ def installed_fixture(tmp_path, monkeypatch):
     report = prefix / 'nativefix.json'
     report.write_text(json.dumps(manifest))
     monkeypatch.setattr(runtime, 'get_package_share_directory', lambda _: str(share))
-    monkeypatch.setattr(runtime, 'installed_core_headers_digest', lambda: 'current-distribution-headers')
+    monkeypatch.setattr(runtime, 'installed_core_headers_digest',
+                        lambda: 'current-distribution-headers')
     return prefix, library, patch, report
 
 
@@ -43,7 +44,8 @@ def test_verified_core_environment_preserves_existing_dependencies(tmp_path, mon
         str(library.parent) + ':/opt/ros/humble/lib')
 
 
-@pytest.mark.parametrize('changed', ['library', 'patch', 'version', 'commit', 'headers', 'manifest'])
+@pytest.mark.parametrize('changed', ['library', 'patch',
+                         'version', 'commit', 'headers', 'manifest'])
 def test_changed_build_cannot_authorize_partial_map(tmp_path, monkeypatch, changed):
     prefix, library, patch, report = installed_fixture(tmp_path, monkeypatch)
     if changed in ('library', 'patch'):

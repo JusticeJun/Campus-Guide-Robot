@@ -22,8 +22,14 @@ from rover_navigation.continuous_odometry import ContinuousOdometry
 from rover_navigation.forward_travel import ForwardTravelConsistency
 
 from rover_navigation.fusion_health import (
-    MeasurementHealth, seconds, valid_motion, lidar_velocity_valid, gyro_covariance, same_trajectory,
-    motion_covariance, rotate_planar_covariance,
+    MeasurementHealth,
+    seconds,
+    valid_motion,
+    lidar_velocity_valid,
+    gyro_covariance,
+    same_trajectory,
+    motion_covariance,
+    rotate_planar_covariance,
 )
 
 
@@ -215,7 +221,9 @@ class FusionInputs(Node):
         output.twist.covariance = motion_covariance(
             output.twist.covariance, source,
             visual_healthy=visual_healthy, age=self.now_seconds()-stamp, interval=info.interval)
-        observed = self.forward_travel.record(source, key, output.twist.twist.linear.x, info.interval)
+        observed = self.forward_travel.record(
+            source, key, output.twist.twist.linear.x, info.interval
+        )
         if (source == 'lidar' and observed
                 and self.forward_travel.uncertain_lidar(visual_healthy, info.icp_inliers_ratio)):
             # A weak scan consistently missed forward travel measured by the camera.
@@ -328,17 +336,29 @@ class FusionInputs(Node):
             self.info.publish(info)
         now = self.now_seconds()
         if active != self.last_status or now-self.last_status_time >= 1.0:
-            state = {'valid_sources': active, 'prediction_only': not bool(active),
-                     'visual_reference': {
-                         'disagreement_latched': reference.disagreement_latched,
-                         'accepted': reference.accepted,
-                         'rejected': reference.rejected, 'lateral_error_m': reference.lateral_error,
-                         'yaw_error_rad': reference.yaw_error},
-                     'weighting': 'camera_priority' if 'visual' in active else 'lidar_fallback',
-                     'sources': {s: {**counts,
-                         'last_accepted_age_s': round(now-self.last_accepted[s], 3)
-                         if s in self.last_accepted else None}
-                         for s, counts in self.source_stats.items()}}
+            state = {
+                'valid_sources': active,
+                'prediction_only': not bool(active),
+                'visual_reference': {
+                    'disagreement_latched': reference.disagreement_latched,
+                    'accepted': reference.accepted,
+                    'rejected': reference.rejected,
+                    'lateral_error_m': reference.lateral_error,
+                    'yaw_error_rad': reference.yaw_error,
+                },
+                'weighting': 'camera_priority' if 'visual' in active else 'lidar_fallback',
+                'sources': {
+                    s: {
+                        **counts,
+                        'last_accepted_age_s': (
+                            round(now - self.last_accepted[s], 3)
+                            if s in self.last_accepted
+                            else None
+                        ),
+                    }
+                    for s, counts in self.source_stats.items()
+                },
+            }
             self.status.publish(String(data=json.dumps(state)))
             self.last_status, self.last_status_time = active, now
 
