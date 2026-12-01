@@ -11,7 +11,7 @@
 source /opt/ros/humble/setup.bash
 source ~/ros2_ws/install/setup.bash
 source ~/ros2_ws/install/rover_navigation/share/rover_navigation/config/runtime_env.sh
-export MAP_DIR="$HOME/ros2_ws/maps/test_map/map1"
+export MAP_DIR="$HOME/ros2_ws/maps/navigation_map/map_1_2_3_5_6_7_9_cleaned"
 roskeep() { bash "$HOME/ros2_ws/src/tools/ros_session.sh" "$@"; }
 ```
 
@@ -29,11 +29,11 @@ roskeep start camera ros2 launch rover_navigation camera.launch.py
 roskeep start lidar ros2 launch rover_navigation lidar.launch.py
 ```
 
-기존 지도 주행·이어 촬영은 camera 명령 대신 아래 명령으로 지도별 카메라 설정을 사용한다.
+현재 웹 지도에서 센서를 따로 켜려면 파생 지도의 `profile.yaml`이 참조하는 마스터 설정을 사용한다.
 
 ```bash
 roskeep start camera ros2 launch rover_navigation camera.launch.py \
-  runtime_file:="$MAP_DIR/localization.yaml"
+  runtime_file:="$HOME/ros2_ws/maps/master_map/map_1_2_3_5_6_7_9/localization.yaml"
 ```
 
 또는 센서를 따로 실행하지 않고 아래 통합 명령의 `start_mavros:=true start_camera:=true
@@ -115,11 +115,76 @@ ros2 run tf2_ros tf2_echo map base_link
 `ready=true`와 실제 위치·방향, 관측한 구조물의 지도 일치를 확인한다.
 validation은 차량 어댑터가 없어 이동하지 않는다. 먼 목표를 오래 유지하면 progress 검사로 실패할 수 있다.
 
+대형 마스터의 기본값은 `localization_memory:=global`이다. 최적화된 전역 좌표와
+시야 방향을 기준으로 200개 기준 장면을 고르고, 위치를 찾은 뒤 주변 데이터를
+추가로 읽는다. 작업 메모리 목표는 300개 노드다. 시작 힌트가 있으면 최대 50개를
+그 주변에 배정하고, 로버를 다시 원점에 둔 경우를 위해 원점 주변 최대 20개도 유지한다.
+중복은 한 번만 세며 나머지는 지도 전체에 분산한다. 원본 DB의 노드·영상·특징은
+삭제하지 않으며 `.cache/localization/` 사본만 준비한다. 전체 최적화 좌표나 단어
+데이터가 불완전하면 준비를 중단한다. 사본의 특징 단어 ID가 임시 사전 ID로 바뀌어
+동일 ID의 descriptor를 확정할 수 없는 경우에는, RTAB 실행 전 writer 잠금을 유지한 채
+보존된 원본에서 사본을 한 번 재작성한다. 새 사본도 같은 200개 기준 장면·전역 좌표 검사를
+통과해야 교체하며 실패하면 기존 사본을 유지하고 준비를 중단한다. 원본 DB는 수정하지 않는다.
+이 재작성에는 원본 DB 복사 시간이 추가되며 무제한 전체 메모리 로딩으로 전환하지 않는다.
+`full`은 진단용 명시 선택이며 8GB Jetson에서 큰 마스터에 사용하지 않는다.
+추가 검색은 전역·주변 각각 1개씩 처리해 디스크·색인 갱신이 센서 처리를 오래
+막지 않게 한다. 주변 검색은 저장된 지도 좌표·방향의 작은 숫자 색인으로 현재 예측 위치에
+가까운 장면을 먼저 고르며, 연결 이웃을 순서대로 읽느라 현재 위치를 뒤쫓지 못하는 일을 줄인다.
+이 색인은 모든 영상·특징·사전 로딩이나 새 정합 성공을 의미하지 않는다.
+사본의 역방향 연결 복원에서는 통합된 과거 노드의 null 연결을
+제외한다. 이전 어댑터가 추가했던 null 역방향 연결만 제거하며 원본 연결은 유지한다.
+
+주행 중 실제 승인된 정합의 지도상 위치·영상 촬영 시각을
+`~/.local/state/campus-rover/last-localization.json`에 저장한다. 제어 콜백은 파일을 쓰지
+않고 최신 관측 한 개를 별도 저장 스레드에 넘긴다. 웹 주행준비는 지도 폴더의
+`startup_pose.yaml`을 명시적으로 사용한다. 현재 캠퍼스 지도의 출발점은
+`x=0, y=0, yaw=0`이다. 같은 자리에서 AI 작업 후 복귀하는 경우에는 일회용 정지
+체크포인트를 먼저 검사한다. 수동 런치는 명시적 시작 힌트, 마지막 승인 정합,
+지도 폴더의 출발점 순으로 선택한다. 시작 자세가 있으면 RTAB은 주변 지도 특징점이
+현재 영상에 보일 위치를 예측해 첫 근거리 정합에 사용한다. 예측 위치에서 특징점을
+찾지 못하면 기존 방식으로 같은 장면을 다시 비교한다. 첫 정합 후에는 기존 주행 정합을 사용한다.
+웹으로 준비하는 동안 첫 지도 정합 전에 카메라 추적 실패가 새 측정에서 연속 20초 확인되면,
+차량 정지·시동 해제·목표 없음 상태에서 같은 요청으로 카메라를 한 번 재연결한다.
+지도가 바뀌었거나 검증되지 않은 기록은 사용하지 않는다. 기록은 검색 힌트이며 현재 차량
+위치나 준비 승인으로 표시하지 않는다. 로버를 다른 장소로 옮겼어도 실제 센서 정합 전에는
+주행을 허용하지 않는다. `last_localization_hint_file:=''`로 자동 저장·재사용을 해제할 수 있다.
+
+부분 메모리에서는 첫 정합 후 연결된 일부 지도만 검색 후보에 남던 문제를 보정한
+RTAB-Map 0.23.13 코어를 사용한다. 이미 로드된 참조의 저장된 지도 좌표를 복원하며,
+새 정합 성공이나 현재 위치를 만들어 내지 않는다. 보정 코어는 위치추정 프로세스에만
+적용하고 오도메트리 프로세스에는 배포 기본 라이브러리를 유지한다. 최초 빌드와 재빌드는
+`bash ~/ros2_ws/src/rover_navigation/native/rtabmap/build.sh`를 사용한다.
+런치가 코어·패치·설치 헤더 식별을 검증하므로 업데이트로 호환성이 달라지면 준비 단계에서
+원인을 기록하고 종료한다. 원본 지도나 `/opt/ros` 라이브러리는 덮어쓰지 않는다.
+
+정합 결과는 영상 촬영 시각의 odom과 결합한 `map→odom` 보정이며, 현재 위치는 여기에
+현재 연속 odom을 결합한다. 정합 계산 중에도 경로 추종은 별도로 진행한다. 정합은 모든
+프레임에서 성공할 필요가 없다. `/navigation/localization_state`는 마지막 정합의 촬영 시각,
+처리 지연, 이후 이동 거리와 현재 위치 유효성을 각각 보고한다. 상태 발행 시각이나 TF의
+발행 시각을 새 영상 정합 시각으로 취급하지 않는다. AI 복귀용 거리 예산 만료는 이미
+정상 주행 중인 차량에 새 정지 조건을 추가하지 않는다.
+
+큰 지도 보정, 로컬 odom 좌표 초기화, RTAB 처리 노드 재시작 또는 장기 위치 추적 중단은
+이전 정합의 좌표 기준을 무효화한다. 이런 경우에는 초기화 경계보다 뒤에 촬영된 영상의
+실제 승인 정합이 있어야 웹 위치 표시와 주행 준비가 복구된다. 과거 정합 플래그, 새 TF,
+tracking ACK나 새 목표만으로 복구하지 않는다. 정합 복구가 기존 정지 latch를 자동 해제하지도
+않는다. 정상 회전·작은 센서 잡음·짧은 지연과 단순 수동/시동 상태 변경은 새 정합을 요구하지 않는다.
+
+웹이 시작하는 `campus-navigation.service` 전체에는 `MemoryHigh=infinity`, `MemoryMax=4G`,
+`MemorySwapMax=256M`, `OOMPolicy=stop`을 적용한다. 노드 수 제한은 바이트 상한이
+아니므로 이 별도 cgroup 제한도 유지한다. 메모리 한도 도달 시 주행 서비스를
+중단하며, 수동 `ros2 launch`에는 이 systemd 한도가 적용되지 않는다.
+3GiB 감속 기준은 실제 센서·Nav2 동시 실행에서 정상 사용량에도 reclaim 정체를
+일으켜 제거했다. RTAB 단독 RSS로 전체 서비스 메모리 예산을 판단하지 않는다.
+2026-11-13 오프라인 측정은 사본 준비 3.4초, RTAB 초기화 16.6초,
+영상 처리 포함 최대 RSS 약 1.16GiB였다. 이는 센서·Nav2 전체 준비 시간이나
+실차 성공 측정이 아니다. 기록은 `field_tests/startup_optimization_*/`에 있다.
+
 `roskeep stop navigation`으로 validation을 정상 종료한 뒤 실차 주행을 실행한다.
 
 ```bash
-roskeep start navigation ros2 launch rover_navigation navigation.launch.py \
-  mode:=drive map_dir:="$MAP_DIR" rviz:=true \
+roskeep start navigation python3 -m rover_navigation.field_session -- \
+  ros2 launch rover_navigation navigation.launch.py mode:=drive map_dir:="$MAP_DIR" rviz:=true \
   start_mavros:=true start_camera:=true start_lidar:=true lidar_obstacles:=true
 ```
 
@@ -128,10 +193,94 @@ roskeep start navigation ros2 launch rover_navigation navigation.launch.py \
 라이다 없이 카메라만 사용하려면 `start_lidar:=true`를 빼고 `lidar_obstacles:=false`로 실행한다.
 
 정합·ready 상태를 확인하고 운영자가 GUIDED/아밍과 정지 수단을 준비한 뒤 Nav2 Goal을 지정한다.
-직선 목표는 0.35m/s, 커브는 0.25~0.35m/s, 명령 상한은 0.4m/s다.
+직선 목표·전진 상한은 **0.4m/s**다. RPP가 반경 3m 이하 곡선과 장애물 비용에 따라
+감속하며 곡률 감속 하한은 0.28m/s, 목적지 접근 최저 설정은 0.24m/s, 후진 상한은 0.32m/s다.
+velocity smoother는 선속도·각속도를 함께 비례 조절해 가감속 중 조향 곡률을 보존한다.
+20Hz로 가속을 0.12m/s²까지 제한해 정지에서 0.4m/s까지 최소 약 3.3초에 걸쳐 올린다.
+이동 속도·가속도는 이전 0.5m/s 설정의 80%이며, smoother 각속도 상한은 ±0.288rad/s,
+각가속도 상한은 0.4rad/s²다. 회전반경과 제동 상한은 유지한다.
+차량 명령 어댑터에서도 같은 가속 상한을 적용해 장애물·추적 중단 후 재개할 때
+상위 명령이 이미 최대 속도여도 천천히 출발한다. 각속도도 함께 줄여 경로 곡률을 유지한다.
+어댑터는 감속·0 명령을 지연하지 않으며 방향 전환은 0을 거친다.
+타이머 지연 시간을 한 번의 큰 가속으로 보상하지 않는다.
+감속 0.8m/s²와 충돌·watchdog 정지는 유지한다. 모터 PWM을 강제 고정하지 않으며
+실제 최소 구동 출력은 FCU의 스로틀 보정값과 노면 실측으로 확인한다.
 FCU 실제 속도와 방향이 명령을 따르는지는 별도로 확인한다.
 Goal이 aborted여도 노드가 정상이고 ready라면 launch 재시작 없이 새 Goal을 지정할 수 있다.
-경로 계획의 시간 제한은 해제돼 있지만, 경로 부재·차량 제약·추적 실패 등으로 실패할 수 있다.
+기본 경로 탐색의 시간 상한은 5초다. `retrospective_penalty=0.15`를 처음부터 적용한다.
+11월 15일 17:14 누리관 경로는 이전 값 0.015에서 매번 5초 상한을 소모한 뒤 이 값의
+보완 탐색으로 성공했다. 해당 지도 구간 비교에서는 같은 경로·차체 여유를 유지하면서
+요청 시간이 약 6.82초에서 0.94초로 줄었다. 지도별 옛 설정에도 같은 정책을 적용한다.
+라이다 회피의 `ackermann_planner/GuardedHybrid`는 70m 이상 떨어진 목표에서 비용 지도 통로를
+먼저 확인한다. 전체 차체 검사를 통과한 경로가 후진으로 시작하면 0.75초 예산의 Smac 후보와
+주행 비용을 비교한다. 통과한 경로가 없으면 기본 Smac과 기존 보완 탐색을 사용한다.
+그 밖의 거리는 Smac 기본·보완 탐색을 우선한다. 전진 구간의 차체 여유가 장애물 셀에 걸리면
+접촉 구간 양끝을 최소 회전반경을 지키는 전진 곡선으로 다시 잇고 전체 경로를 검사한다.
+기본 후보가 이 검사까지 탈락하면
+같은 비용 지도에서 장애물 주변의 통과 비용 가중치를 두 배로 높여 다시 탐색한다.
+새 후보에도 같은 차체 검사와 회전반경을 적용한다. 이 탐색에서 유효한 경로를 찾지 못하고
+목표까지 8m를 넘으면 비용 지도 통로를 2m 회전반경의 Reeds–Shepp 곡선으로 잇는다.
+통로 경로에도 계산 시작 시각을 붙여 목표 접수 전이나 위치 추적 복구 전의 경로와 구분한다.
+
+후진으로 시작하는 통로 경로는 가까운 전진 구간에 이어지는 2m 회전반경의 전진 출발 구간을 시도한다.
+차체 검사와 주행 비용 조건을 만족하면 앞부분을 교체한다. 후진 거리는 전진 거리의 2배로 계산하고
+기어 변경마다 1m를 더하며, 전진 우회는 3m 이내로 제한한다. 보조 탐색에서 비슷한 길이로 통과할 수 있다면
+짧은 전후진 전환 대신 연속 전진 곡선을 사용한다. 주행용 Smac 탐색의 목표 예산은 15초다.
+웹은 보완 탐색을 중간에 끊지 않도록 결과를 최대 17초 기다리며, 목적지 후보 비교의
+전체 20초 예산과 취소 처리는 유지한다. 웹에서 목적지를 처음 확인한 뒤에는 기본 탐색이 빈 경로를
+반환하면 그 시점의 전역 비용 지도를 복사해 격리된 같은 Hybrid A*로 시간 제한 없이 탐색한다.
+실시간 비용 지도에는 라이다 장애물과 인플레이션 비용이 포함된다. 계산 중 취소하면 전용 프로세스도 종료된다.
+지도에서 통행 공간이 끊긴 경우와 탐색이 유효한 차량 경로를 확인하지 못한 경우는 구분해 표시한다.
+
+플래너의 기하·비용 설정은 lifecycle 재구성으로 적용한다. 실행 중 일부 파라미터만
+바꾸면 Humble의 공유 탐색 테이블과 불일치할 수 있어 해당 변경을 거절한다.
+지도 오프라인 시험의 성공은 실차 위치추정·동적 장애물·경로 추종 성공을 보장하지 않는다.
+
+### 경로 유지와 복귀
+
+일반 목적지와 경유점 주행 모두 준비 상태·운영자 일시정지로 planner/controller 하위 트리를
+정지시키고 목표를 보존한다. 정상 경로는 매 주기 교체하지 않는다. 2Hz로 재사용 조건을
+확인하고, 5초 갱신 또는 장애물·경로 이탈 때 새 경로를 계산한다. 이미 추종 중이면
+`PipelineSequence`가 비동기 재계획 동안에도 FollowPath를 계속 실행한다.
+
+현재 기어 구간에서 경로까지 0.45m를 초과하면 조기에 재계획한다. 0.75m에서 끊어진
+경로로 판단하는 제어기 한계와 전후진 차체 충돌 검사는 유지한다. 재계획 실패 시에는
+목표·경유점 순서가 같고, 현재 위치와 연결되고, 충돌 검사를 통과한 경로만 유지한다.
+새 경로의 이득이 작으면 기존 경로를 유지해 좌우 우회 방향의 반복 변경을 억제한다.
+추종 실패 후 재시도 대기는 1초이며, 10초 동안 0.15m도 진행하지 못하면 재계획한다.
+11월 15일 17:14 기록에서는 3.3초 가속 명령과 구동계 반응·영상 처리 지연으로 첫 5초의
+측정 이동량이 약 0.07m였다. 기존 5초 판정은 움직이기 시작할 때 취소하고 약 7초 재계획을
+반복했다. 10초 여유는 출발·재출발을 위한 것이며, 이동할 때마다 진행 기준점이 갱신된다.
+장애물 정지, 명령 watchdog, 유효 위치추정 상실 시 정지는 별도로 유지한다.
+길이 막혔거나 센서·정합이 잘못된 경우 계속 전진하도록 보장하는 설정은 아니다.
+
+구현 근거는 설치된 ROS 2 Humble에 맞춘 공식
+[RPP 설명](https://github.com/ros-navigation/navigation2/blob/humble/nav2_regulated_pure_pursuit_controller/README.md),
+[velocity smoother 설명](https://github.com/ros-navigation/navigation2/blob/humble/nav2_velocity_smoother/README.md),
+[PipelineSequence 구현](https://github.com/ros-navigation/navigation2/blob/humble/nav2_behavior_tree/plugins/control/pipeline_sequence.cpp)이다.
+0.45m·1초·10초 등은 이 로버의 구현 선택이며 공식 문서가 보장하는 실차 성능 수치가 아니다.
+
+### AI 작업 후 위치 복원
+
+웹은 정지·시동 해제 후 현재 pose, 신선한 라이다 관측, 위치추정 출처를 저장한다.
+파생 지도에서는 `profile.yaml`의 실제 DB 경로를 사용한다. 유효한 복귀 기록은
+다음 drive 시작 때 한 번만 소비하며, RTAB의 `initial_pose`로 지도 좌표와 새 odom을 연결한다.
+별도의 `map→odom` 발행자를 추가하지 않는다.
+
+같은 부팅·같은 지도·30분 이내 기록에 한해, 새 odom의 정지와 센서 정상 상태,
+복원한 위치·방향, 정지 전후 라이다 일치를 확인하면 영상 재정합을 기다리지 않고
+준비할 수 있다. 라이다는 최소 0.5초 동안 서로 다른 3개 이상 스캔을 검사한다.
+평행 벽처럼 이동을 구분하기 어려운 관측, 오래된 관측, 위치 변경은 이 경로를 허용하지
+않으며 일반 RTAB 정합으로 돌아간다. 관측 일치는 외부 이동이 전혀 없었다는 물리적 증명이 아니다.
+
+복원 후에도 RTAB 정합은 계속 실행한다. 새로운 정합 없이 이동할 수 있는 누적 거리는
+30m로 제한하며, 그 전에 다시 AI를 사용해도 남은 거리만 이월한다. 한도를 넘으면 정지한다.
+확인된 map 보정이 로버 위치에서 0.6m 또는 0.35rad를 넘게 급변하면 정지·목표 취소를
+유지하고 위치 확인 후 navigation을 다시 준비한다. 일반 초기 pose 힌트는 이 복귀 자격을 갖지 않는다.
+복귀는 자동 시동이나 이전 목표의 자동 재개를 허용하지 않는다.
+
+RTAB 좌표 복원은 [0.23.7의 setInitialPose 구현](https://github.com/introlab/rtabmap/blob/0.23.7/corelib/src/Rtabmap.cpp)을
+기반으로 한다. 복귀 승인·라이다 비교·거리 한도는 이 프로젝트의 추가 정책이다.
 
 추적 손실로 정지가 래치되면 실제 정지·FCU HOLD·위치추정 회복·기존 Goal 취소를 확인한 뒤 해제한다.
 
@@ -165,56 +314,54 @@ roskeep stop lidar
 | `src/` | Git 소스와 문서 |
 | `maps/` | 원본 지도; 자동 생성 가능 파일로 취급하지 않음 |
 | `.cache/localization/` | 재사용 DB; navigation 종료 후 삭제 가능, 다음 시작이 느려짐 |
-| `log/navigation/` | 실행 설정과 크기가 제한된 주행 추적; 종료 후 정리 가능 |
+| `field_tests/` | `navigation/`과 `web/`에 회차별 실측 기록, `verification/`에 재현 자료, `ai/`에 과거 모델 비교 결과 |
+| `mission_data/` | 실제 임무 DB·사용자 사진; 단순 임시 파일로 취급하지 않음 |
 | `build/`, `install/` | 빌드·실행 파일; 특히 symlink-install은 build도 필요 |
 | `log/build_*`, `log/test_*` | 빌드·테스트 기록 |
 
-영상/rosbag은 기본적으로 녹화하지 않는다. `record_bag:=true`, `record_camera:=true`는
-필요할 때만 사용하며 용량을 따로 관리한다.
+### 실차 시험 기록
 
-### 홈 전체를 SSD로 옮기기
+웹에서 주행 준비를 누를 때마다 `field_tests/navigation/<UTC시각_ID>/`가 만들어진다.
+AI 작업 때문에 navigation을 다시 켜면 새 회차가 생기며 시간·임무/Goal ID로 연결한다.
+수동 실차 주행도 위 `field_session` 명령으로 실행한다. UTC 시각은 한국 시각보다 9시간 느리다.
 
-기존 구성은 `~/ssd`에 NVMe를 마운트하고 `~/ros2_ws`, `~/.ros`, pip 캐시만 연결한다.
-이전 후에는 NVMe를 `/home/ykk` 자체에 마운트한다. OS·`/opt/ros`는 SD에 남고,
-프로젝트·설정·SSH 키·VS Code·로그·사용자 파일은 SSD에 저장된다.
-`ssd/` 경유 경로나 사용자 홈 사본은 남기지 않는다.
-다른 이름의 개인 프로젝트/가상환경은 동일한 사본이라는 근거 없이 지우지 않는다.
+| 파일 | 분석 용도 |
+|---|---|
+| `session.json`, `source.zip`, `source.sha256.json` | 시작·종료·코드 버전, 미커밋 변경을 포함한 당시 구현 |
+| `*.yaml`, `map.pgm`, `map_source.json`, `behavior_trees/` | 실제 점유지도·설정·행동트리와 원본 DB 식별 |
+| `trace/` | 10Hz 명령/추정 속도, TF, 센서 수신 지연, FCU·주행·위치추정 상태; 5초 간격 메모리·부하·온도 |
+| `bag/`, `bag_status.json` | 라이다, TF, 오도메트리, 경로·코스트맵/갱신, 단계별 속도, 두 Nav2 action 상태/피드백, ROS 오류 |
+| `service.*.jsonl`, `ros/` | navigation 출력, 웹·AI 서비스 오류와 종료 이력 |
+| `camera/` | 기존 웹 미리보기 최대 0.5Hz JPEG; 캡처 ROS 시각은 service 기록에 연결 |
+| `summary.json` | 기록 누락·주행 상태 변화·2초 이상 정지 구간; 정상 장애물 대기도 포함하므로 원인 판정은 별도 |
+| `field_tests/web/<UTC시각_ID>/` | 웹 요청·계획·임무·AI 응답과 관찰 사진; 주행 준비 전후도 보존 |
 
-차량 시동을 해제하고 진행한다. 다음 명령은 관리자 이전 작업을 **다음 부팅에 예약**한다.
-디스크를 포맷하거나 지금 로그인 세션의 홈을 옮기지는 않는다.
+사진은 장면 확인용 640×480 이하 미리보기다. 매 프레임 RGB-D는 기본 저장하지 않으므로 시각 정합을
+완전히 재연할 수 있는 기록은 아니다. 필요할 때만 `record_camera:=true`로 원본 RGB-D를 추가한다.
+HTTP 미리보기는 별도 스레드에서 2초 간격으로 조회하며, 웹이 없거나 영상이 오래되면 이유를 기록한다.
+주행 동작·시동·모드를 바꾸는 API는 호출하지 않는다.
 
-```bash
-sudo python3 ~/ros2_ws/src/tools/storage/migrate_home.py install
-# 작업을 저장한 뒤 재부팅. 이전 중에는 SSH/웹 접속이 늦게 열린다.
-sudo reboot
-```
+rosbag은 60초 또는 256MiB마다 분할하고 16MiB 캐시와 SQLite resilient 모드를 사용한다.
+이전 파일을 덮어쓰거나 14일 후 자동 삭제하지 않는다. [ROS 2 Humble rosbag2 공식 설명](https://github.com/ros2/rosbag2/blob/humble/README.md).
+디스크 여유가 5GiB 미만이면 추가 진단 기록을 중단한다. JSON 기록은 비동기 큐로 보내며
+밀린 항목 수를 남긴다. 기록기 종료가 navigation을 종료시키지는 않는다.
+`bag_status.json`, `trace/*.error.json`, `/navigation/recording_status`와 요약에서 누락 여부를 확인한다.
+전원 차단 시 마지막 파일/요약은 미완성일 수 있으므로 파일 존재만으로 완전한 기록이라고 판단하지 않는다.
 
-부팅 시 사용자 프로세스가 시작되기 전에 파일을 복사하고 checksum으로 확인한다.
-기존 SSD 작업 공간은 재복사하지 않는다. 지도 DB·출발점 식별 경로와 캐시 키를 갱신하고
-새 경로에서 ROS를 다시 빌드한 뒤에만 SD 홈 원본을 제거한다.
-검증 또는 재빌드 실패 시 SD 홈과 기존 마운트로 복구하며, 성공하지 않은 상태를 완료로 표시하지 않는다.
-기존 기체 설정 백업은 파라미터 복구 자료이므로 일반 홈 사본과 구분해 유지한다.
-
-완료 확인:
-
-```bash
-findmnt -T /home/ykk
-findmnt -T /home/ykk/ros2_ws
-journalctl -u campus-home-migration.service -b --no-pager
-```
-
-두 경로가 모두 NVMe를 가리켜야 한다. 서비스의 SSD 검사는 기존 분리 마운트와
-전체 홈 마운트를 모두 지원하며, SSD가 없는 상태에서 SD에 새 작업 공간을 만들지 않는다.
-
-홈 마운트와 ROS 재빌드가 완료된 뒤 로그에
-`Unexpected source device; refusing SD cleanup`이 남으면 이전 설치본의 shared mount
-전파 때문에 마지막 SD 정리만 중단된 상태다. 다음 명령은 완료 기록·SSD UUID·fstab을
-검증하고, 별도 mount namespace에서 SD의 숨겨진 옛 홈만 제거한다. 실행 중인 SSD 홈과
-서비스를 다시 옮기거나 재시작하지 않는다. 성공한 경우에만 이전 서비스의 실패 표시를 해제한다.
+문제 발생 시 해당 날짜·대략적인 시각과 증상을 알려주면 이 폴더에서 원인을 대조한다.
+오프라인 요약은 차량에 접속하지 않는다:
 
 ```bash
-sudo python3 ~/ros2_ws/src/tools/storage/migrate_home.py cleanup
+python3 -m rover_navigation.field_review ~/ros2_ws/field_tests/navigation/<회차폴더>
 ```
+
+누리관·청운관 정문 도착을 재검토할 때는 해당 주행 회차와 같은 시각의 웹 회차를 함께 사용한다.
+실제 경로는 `bag/`에, 승인한 목적지와 임무 결과는 웹 이벤트에 있다.
+기록을 정리할 때는 종료된 회차 단위로 옮긴다. 루트의 `COLCON_IGNORE`는 과거 검증용 CMake 프로젝트를
+작업 공간 빌드에서 제외한다.
+
+현재 홈과 작업 공간은 SSD에 있다. `tools/check_storage.sh`가 SD 대체 경로에 기록하지 않도록 확인한다.
+기체 복구용 `backups/fcu/`, 실행에 쓰는 `build/`·`install/`은 정리 대상이 아니다.
 
 ## 7. 기존 GPS 경로와 차량 시험 도구
 
