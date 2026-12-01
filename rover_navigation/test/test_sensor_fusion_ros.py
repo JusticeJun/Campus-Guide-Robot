@@ -260,7 +260,7 @@ def test_independent_loss_and_pose_reset_keep_continuous_measured_odometry(monke
             executor.spin_once(timeout_sec=0.01)
 
     def startup_diagnostics():
-        return {
+        details = {
             'ekf_exit': ekf.poll(), 'config': str(config),
             'nodes': source.get_node_names(),
             'visual_subscribers': fusion.measurements['visual'].get_subscription_count(),
@@ -268,6 +268,7 @@ def test_independent_loss_and_pose_reset_keep_continuous_measured_odometry(monke
             'paired_measurements': fusion.source_stats,
             'ekf_log': log_path.read_text(errors='replace')[-3000:],
         }
+        return '\n'.join(f'{key}: {value}' for key, value in details.items())
 
     try:
         # DDS discovery and EKF startup precede the fixed-duration motion trial.
