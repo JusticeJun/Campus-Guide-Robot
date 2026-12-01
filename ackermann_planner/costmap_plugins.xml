@@ -1,0 +1,8 @@
+<library path="ackermann_planner">
+  <class name="ackermann_planner/CompactInflation" type="ackermann_planner::CompactInflation" base_class_type="nav2_costmap_2d::Layer">
+    <description>Native Humble inflation with oversized empty work buffers released after updates.</description>
+  </class>
+  <class name="ackermann_planner/PreviewSnapshot" type="ackermann_planner::PreviewSnapshot" base_class_type="nav2_costmap_2d::Layer">
+    <description>Exact master costs for the isolated pre-departure planning worker.</description>
+  </class>
+</library>

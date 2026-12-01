@@ -1,0 +1,5 @@
+<library path="ackermann_planner">
+  <class name="ackermann_planner/GuardedHybrid" type="ackermann_planner::GuardedHybrid" base_class_type="nav2_core::GlobalPlanner">
+    <description>Unchanged primary Smac search, swept footprint validation, failure-only focused search.</description>
+  </class>
+</library>
