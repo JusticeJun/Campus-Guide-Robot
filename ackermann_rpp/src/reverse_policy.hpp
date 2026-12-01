@@ -34,12 +34,35 @@ inline int pathDirection(const nav_msgs::msg::Path & path) {
   return 0;
 }
 
+// Inspect upcoming geometry for SPEED regulation only. Steering still follows
+// the ordinary pursuit carrot; never look beyond an ordered gear change.
+inline double previewCurvature(const nav_msgs::msg::Path & path, double horizon) {
+  double walked=0., result=0.;
+  const size_t cusp=firstCusp(path);
+  for(size_t i=1;i+1<path.poses.size() && i<cusp;++i) {
+    const auto & a=path.poses[i-1].pose.position;
+    const auto & b=path.poses[i].pose.position;
+    const auto & c=path.poses[i+1].pose.position;
+    const double ab=std::hypot(b.x-a.x,b.y-a.y);
+    walked+=ab;
+    if(walked>horizon) {break;}
+    const double bc=std::hypot(c.x-b.x,c.y-b.y), ac=std::hypot(c.x-a.x,c.y-a.y);
+    if(ab<1e-4 || bc<1e-4 || ac<1e-4) {continue;}
+    const double cross=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+    result=std::max(result,2.*std::abs(cross)/(ab*bc*ac));
+  }
+  return result;
+}
+
 class DirectionChange {
 public:
   bool wait(int wanted, double measured, double now) {
     if (!std::isfinite(measured)) {stopped_at_ = -1.; return true;}
     const bool changing = direction_ != 0 && wanted != direction_;
-    const bool opposed = wanted * measured < -0.03;
+    // Stationary fused velocity has signed noise (measured -0.08 m/s).
+    // Do not turn same-gear acceleration into repeated zero commands. Actual
+    // gear changes still require the stricter 0.03 m/s stop + 0.3 s dwell below.
+    const bool opposed = wanted * measured < -0.10;
     if (!changing && !opposed) {direction_ = wanted; stopped_at_ = -1.; return false;}
     if (std::abs(measured) > 0.03 || !std::isfinite(measured)) {
       stopped_at_ = -1.; return true;

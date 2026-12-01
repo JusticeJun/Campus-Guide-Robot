@@ -39,10 +39,16 @@ public:
    nav2_util::declare_parameter_if_not_declared(node, name + ".minimum_turning_radius", rclcpp::ParameterValue(1.7));
    node->get_parameter(name + ".minimum_turning_radius", minimum_radius_);
    feasibleCurvature(0.0, minimum_radius_);
-   nav2_util::declare_parameter_if_not_declared(node, name + ".maximum_reverse_speed", rclcpp::ParameterValue(0.4));
+   nav2_util::declare_parameter_if_not_declared(
+     node, name + ".steering_response_time", rclcpp::ParameterValue(0.0));
+   node->get_parameter(name + ".steering_response_time", steering_response_time_);
+   if (!std::isfinite(steering_response_time_) || steering_response_time_ < 0.0) {
+     throw std::invalid_argument("steering_response_time must be finite and nonnegative");
+   }
+   nav2_util::declare_parameter_if_not_declared(node, name + ".maximum_reverse_speed", rclcpp::ParameterValue(0.5));
    node->get_parameter(name + ".maximum_reverse_speed", maximum_reverse_speed_);
-   if (!std::isfinite(maximum_reverse_speed_) || maximum_reverse_speed_ <= 0. || maximum_reverse_speed_ > 0.4) {
-     throw std::invalid_argument("maximum_reverse_speed must be in (0, 0.4]");
+   if (!std::isfinite(maximum_reverse_speed_) || maximum_reverse_speed_ <= 0. || maximum_reverse_speed_ > 0.5) {
+     throw std::invalid_argument("maximum_reverse_speed must be in (0, 0.5]");
    }
    if (use_rotate_to_heading_ || !use_collision_detection_) {
      throw std::invalid_argument("Ackermann RPP requires no in-place turns and active collision checks");
@@ -54,7 +60,8 @@ public:
 private:
  nav_msgs::msg::Path transformOrderedPlan(const geometry_msgs::msg::PoseStamped & pose);
  double minimum_radius_{1.7};
- double maximum_reverse_speed_{0.4};
+ double steering_response_time_{0.0};
+ double maximum_reverse_speed_{0.5};
  DirectionChange direction_change_;
 };
 
@@ -125,6 +132,14 @@ geometry_msgs::msg::TwistStamped Controller::computeVelocityCommands(
 
   // Find look ahead distance and point on path and publish
   double lookahead_dist = getLookAheadDistance(speed);
+  const int planned_direction = allow_reversing_ ? pathDirection(transformed_plan) : 1;
+  if (planned_direction > 0 && speed.linear.x > 0.0 && steering_response_time_ > 0.0) {
+    // Include the distance travelled while the steering responds. Short goals
+    // still use their endpoint; the gear-change bound below takes precedence.
+    const double forward_speed = std::min(speed.linear.x, std::abs(desired_linear_vel_));
+    lookahead_dist = std::min(max_lookahead_dist_,
+      lookahead_dist + forward_speed * steering_response_time_);
+  }
 
   // Check for reverse driving
   if (allow_reversing_) {
@@ -160,7 +175,6 @@ geometry_msgs::msg::TwistStamped Controller::computeVelocityCommands(
   double sign = 1.0;
   if (allow_reversing_) {
     sign = carrot_pose.pose.position.x >= 0.0 ? 1.0 : -1.0;
-    const int planned_direction = pathDirection(transformed_plan);
     if (planned_direction != 0 && sign != planned_direction) {
       throw nav2_core::PlannerException("Pursuit direction disagrees with planned gear; replan required");
     }
@@ -176,8 +190,13 @@ geometry_msgs::msg::TwistStamped Controller::computeVelocityCommands(
   } else if (shouldRotateToPath(carrot_pose, angle_to_heading)) {
     rotateToHeading(linear_vel, angular_vel, angle_to_heading, speed);
   } else {
+    // Slow before the bend: field speed stayed near .5 m/s when the desired
+    // curve speed had already fallen to .35. A 2 m geometry preview provides
+    // take-up time without changing the steering carrot or collision arc.
+    const double regulation_curvature = std::max(
+      std::abs(curvature), previewCurvature(transformed_plan, 2.0));
     applyConstraints(
-      curvature, speed,
+      regulation_curvature, speed,
       costAtPose(pose.pose.position.x, pose.pose.position.y), transformed_plan,
       linear_vel, sign);
 
