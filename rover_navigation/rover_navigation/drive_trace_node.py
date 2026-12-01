@@ -49,7 +49,9 @@ def resource_sample(proc=Path('/proc')):
         temperatures = {}
         for zone in Path('/sys/class/thermal').glob('thermal_zone*'):
             try:
-                temperatures[(zone/'type').read_text().strip()] = int((zone/'temp').read_text())/1000.
+                temperatures[(zone / 'type').read_text().strip()] = (
+                    int((zone / 'temp').read_text()) / 1000.0
+                )
             except (OSError, ValueError, TypeError):
                 pass
         values['temperature_c'] = temperatures
@@ -67,11 +69,19 @@ class DriveTrace(Node):
         self.samples = {}
         self.failed = False
         self.subscriptions_kept = []
-        for topic in ('/navigate_to_pose/_action/status', '/navigate_through_poses/_action/status'):
-            self.subscribe(GoalStatusArray, topic,
-                           lambda m: {'goals': [{'goal_id': bytes(s.goal_info.goal_id.uuid).hex(),
-                                                 'status': s.status} for s in m.status_list[-20:]]},
-                           QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        for topic in ('/navigate_to_pose/_action/status',
+                      '/navigate_through_poses/_action/status'):
+            self.subscribe(
+                GoalStatusArray,
+                topic,
+                lambda m: {
+                    'goals': [
+                        {'goal_id': bytes(s.goal_info.goal_id.uuid).hex(), 'status': s.status}
+                        for s in m.status_list[-20:]
+                    ]
+                },
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            )
         for topic in ('/cmd_vel_nav', '/cmd_vel', '/cmd_vel_guarded', '/cmd_vel_vehicle'):
             self.subscribe(Twist, topic, lambda m: motion(m))
         self.subscribe(

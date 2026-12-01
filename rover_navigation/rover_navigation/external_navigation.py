@@ -130,7 +130,8 @@ def convert_odometry(msg, offset, integrated_pose=False):
     # while its current motion is measured accurately. Forward that uncertainty
     # honestly to the FCU; do not clip it or mistake it for a sensor-loss marker.
     # RTAB's invalid/uninitialized 9999 sentinel remains rejected.
-    pcov = axes @ pose_j @ covariance(msg.pose.covariance, 9998.0 if integrated_pose else 1.0) @ pose_j.T @ axes
+    pcov = axes @ pose_j @ covariance(msg.pose.covariance,
+                                      9998.0 if integrated_pose else 1.0) @ pose_j.T @ axes
     vcov = axes @ twist_j @ covariance(msg.twist.covariance) @ twist_j.T @ axes
     indices = np.triu_indices(6)
     return Estimate(

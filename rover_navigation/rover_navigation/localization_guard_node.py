@@ -31,7 +31,12 @@ import yaml
 from rover_navigation.tracking_policy import (
     RECEIPT_GAPS, TRACKING_FAILURES, recoverable, valid_estimate, valid_transform,
 )
-from rover_navigation.path_validation import path_is_clear, read_native_plan, shared_footprint, valid_native_plan
+from rover_navigation.path_validation import (
+    path_is_clear,
+    read_native_plan,
+    shared_footprint,
+    valid_native_plan,
+)
 from rover_navigation.pixhawk_command_adapter_node import bounded_motion
 from rover_navigation.speed_policy import MAXIMUM_FORWARD_SPEED, ReverseTravelBudget
 from rover_navigation.resume_state import scan_signature, scans_agree, pose_near, yaw_of, boot_id
@@ -98,12 +103,15 @@ class LocalizationGuard(Node):
         if hint_file:
             try:
                 if not hint_database or not hint_occupancy:
-                    raise ValueError('last localization hint requires the source database and occupancy map')
+                    raise ValueError(
+                        'last localization hint requires the source database and occupancy map')
                 # Cache once. Camera/control callbacks never stat/hash/read a map.
                 self.last_localization_writer = LastLocalizationWriter(
                     hint_file, map_identity(hint_database, hint_occupancy))
             except (OSError, ValueError, RuntimeError) as error:
-                self.get_logger().warning('Last localization hint storage unavailable: '+str(error))
+                self.get_logger().warning(
+                    'Last localization hint storage unavailable: ' + str(error)
+                )
         self.resume_checkpoint = json.loads(self.declare_parameter(
             'resume_checkpoint', '{}', ParameterDescriptor(read_only=True)).value)
         self.resume_active = False
@@ -167,7 +175,9 @@ class LocalizationGuard(Node):
         self.final_navigation_ready = False
         self.runtime_stable = False
         self.footprint = json.loads(self.get_parameter('footprint').value)
-        self.reverse_budget = ReverseTravelBudget(self.get_parameter('maximum_reverse_travel_m').value)
+        self.reverse_budget = ReverseTravelBudget(
+            self.get_parameter('maximum_reverse_travel_m').value
+        )
         self.loc = self.odom = self.command = self.command_time = None
         self.odom_time = None
         self.odom_rejection = ''
@@ -209,7 +219,8 @@ class LocalizationGuard(Node):
         self.stop_latched_pub = self.create_publisher(Bool, '/navigation/stop_latched', qos)
         self.create_subscription(TFMessage, '/tf_static', self.tf_callback, qos)
         self.status_pub = self.create_publisher(String, '/navigation/status', qos)
-        self.localization_state_pub = self.create_publisher(String, '/navigation/localization_state', qos)
+        self.localization_state_pub = self.create_publisher(
+            String, '/navigation/localization_state', qos)
         self.create_timer(.5, self.publish_localization_state)
         if self.coarse_hint_gate_enabled:
             self.coarse_hint_ready_sub = self.create_subscription(
@@ -348,8 +359,10 @@ class LocalizationGuard(Node):
             ):
                 return 'stale_tracking_stamp'
         lost_stamp = getattr(self, 'lost_odom_stamp_ns', 0)
-        if lost_stamp and any(msg is None or Time.from_msg(msg.header.stamp).nanoseconds <= lost_stamp
-                              for msg in (self.odom_info, self.odom)):
+        if lost_stamp and any(
+            msg is None or Time.from_msg(msg.header.stamp).nanoseconds <= lost_stamp
+            for msg in (self.odom_info, self.odom)
+        ):
             return 'visual_odometry_lost'
         return ''
 
@@ -364,7 +377,8 @@ class LocalizationGuard(Node):
         stamp_ns = Time.from_msg(msg.header.stamp).nanoseconds
         if not 0 < stamp_ns <= self.get_clock().now().nanoseconds+200_000_000:
             return
-        self.last_native_pose_stamp_ns = max(getattr(self, 'last_native_pose_stamp_ns', 0), stamp_ns)
+        self.last_native_pose_stamp_ns = max(
+            getattr(self, 'last_native_pose_stamp_ns', 0), stamp_ns)
         if stamp_ns > getattr(self, 'position_epoch_after_stamp_ns', 0):
             self.position_epoch_reason = ''
 
@@ -372,7 +386,9 @@ class LocalizationGuard(Node):
         previous = self.odom
         if previous is None:
             return False
-        elapsed = (Time.from_msg(msg.header.stamp)-Time.from_msg(previous.header.stamp)).nanoseconds/1e9
+        elapsed = (
+            Time.from_msg(msg.header.stamp) - Time.from_msg(previous.header.stamp)
+        ).nanoseconds / 1e9
         if elapsed < 0.:
             return False  # Acquisition-time freshness handles old samples separately.
         p, old = msg.pose.pose, previous.pose.pose
@@ -391,21 +407,27 @@ class LocalizationGuard(Node):
                 if previous is not None and self.ever_ready and self.odom is not None:
                     # Compare the correction at the rover, not at a distant odom origin.
                     p = self.odom.pose.pose.position
+
                     def corrected(t):
                         yaw = yaw_of(t.rotation)
                         return (t.translation.x + math.cos(yaw)*p.x-math.sin(yaw)*p.y,
                                 t.translation.y + math.sin(yaw)*p.x+math.cos(yaw)*p.y, yaw)
                     if not pose_near(corrected(tf.transform), corrected(previous), .6, .35):
                         progress = getattr(self, 'registration_progress', None)
-                        capture = (round(progress.last_registration*1e9)
-                                   if progress is not None and progress.last_registration is not None else 0)
+                        capture = (
+                            round(progress.last_registration * 1e9)
+                            if progress is not None and progress.last_registration is not None
+                            else 0
+                        )
                         boundary = max(capture, getattr(self, 'last_native_pose_stamp_ns', 0))
                         if not boundary:
                             boundary = self.get_clock().now().nanoseconds
                         self.invalidate_position_epoch('map_correction_jump', boundary)
                         self.latched = True
                         self.tracking_stop_latched = False
-                        self.latch_reason = 'map correction jump: verify position and restart navigation'
+                        self.latch_reason = (
+                            'map correction jump: verify position and restart navigation'
+                        )
                         self.ready_pub.publish(Bool(data=False))
                         self.publisher.publish(Twist())
                 self.last_map_correction = tf.transform
@@ -462,7 +484,10 @@ class LocalizationGuard(Node):
         self.resume_scan_count += 1
         if now-self.resume_scan_since >= .5 and self.resume_scan_count >= 3:
             self.resume_active = True
-            self.get_logger().info('Restored stationary AI pose; live odometry continues, RTAB matching remains active')
+            self.get_logger().info(
+                'Restored stationary AI pose; live odometry continues, '
+                'RTAB matching remains active'
+            )
 
     def publish_localization_state(self):
         stamp_ns = self.get_clock().now().nanoseconds
@@ -476,7 +501,9 @@ class LocalizationGuard(Node):
             progress['last_position_hint_stamp_ns'] = writer.last_saved_stamp_ns or None
             progress['last_position_hint_error'] = writer.last_error or None
         if not self.native_localization_initialized:
-            progress['remaining_distance_m'] = max(0., self.resume_distance_limit-self.resume_distance)
+            progress['remaining_distance_m'] = max(
+                0.0, self.resume_distance_limit - self.resume_distance
+            )
         self.localization_state_pub.publish(String(data=json.dumps({
             'session_id': getattr(self, 'localization_session_id', ''),
             # This is status publication time, not a new camera measurement.
@@ -646,10 +673,13 @@ class LocalizationGuard(Node):
                 if progress is not None:
                     progress.history.clear()
                     progress.registration_distance = None
-        if getattr(self, 'resume_active', False) and not self.native_localization_initialized and not self.odom_rejection:
+        if getattr(self, 'resume_active',
+                   False) and not self.native_localization_initialized and not self.odom_rejection:
             xy = (msg.pose.pose.position.x, msg.pose.pose.position.y)
             if self.resume_last_xy is not None:
-                self.resume_distance += math.hypot(xy[0]-self.resume_last_xy[0], xy[1]-self.resume_last_xy[1])
+                self.resume_distance += math.hypot(xy[0] -
+                                                   self.resume_last_xy[0], xy[1] -
+                                                   self.resume_last_xy[1])
             self.resume_last_xy = xy
         if not self.odom_rejection:
             self.odom, self.odom_time = msg, self.get_clock().now()
@@ -684,9 +714,13 @@ class LocalizationGuard(Node):
             empty = Odometry()
             empty.pose.pose.orientation.w = 0.
             lost_cov = [9999. if i % 7 == 0 else 0. for i in range(36)]
-            if (msg.pose.pose == empty.pose.pose and msg.twist.twist == empty.twist.twist
-                    and list(msg.pose.covariance) == lost_cov and list(msg.twist.covariance) == lost_cov
-                    and self.fresh(msg.header.stamp, self.tracking_max_age_s, future_tolerance=.2)):
+            if (
+                msg.pose.pose == empty.pose.pose
+                and msg.twist.twist == empty.twist.twist
+                and list(msg.pose.covariance) == lost_cov
+                and list(msg.twist.covariance) == lost_cov
+                and self.fresh(msg.header.stamp, self.tracking_max_age_s, future_tolerance=0.2)
+            ):
                 return 'visual_odometry_lost'
         position_limit = self.get_parameter('maximum_position_variance_m2').value
         yaw_limit = self.get_parameter('maximum_yaw_variance_rad2').value
@@ -889,7 +923,11 @@ class LocalizationGuard(Node):
         if (getattr(self, 'resume_active', False) and not self.native_localization_initialized
                 and self.resume_distance > self.resume_distance_limit):
             return 'resume_distance_exceeded_without_registration'
-        if native and not self.native_localization_initialized and not getattr(self, 'resume_active', False):
+        if (
+            native
+            and not self.native_localization_initialized
+            and not getattr(self, 'resume_active', False)
+        ):
             return 'waiting_native_localization'
         if (position_only and not native and self.loc is None
                 and not getattr(self, 'resume_active', False)):
@@ -1093,7 +1131,8 @@ class LocalizationGuard(Node):
         # Motion readiness can fail before it checks TF (for example, FCU is
         # unready). Coordinate continuity must still see a broken map/odom
         # chain; rebroadcasting fresh TF later is not a new localization.
-        coordinate_reason = '' if healthy_native else (tracking_reason or self.runtime_health_reason(position_only=True))
+        coordinate_reason = '' if healthy_native else (
+            tracking_reason or self.runtime_health_reason(position_only=True))
         coordinate_receipt_gap = coordinate_reason in RECEIPT_GAPS
         coordinate_receipt_persistent = (not coordinate_receipt_gap or not (
             self.recent(self.odom_time, self.get_parameter('odometry_timeout_s').value+.5)

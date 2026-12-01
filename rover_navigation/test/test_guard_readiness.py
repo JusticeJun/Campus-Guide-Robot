@@ -916,7 +916,8 @@ def test_expired_ai_handoff_distance_does_not_interrupt_healthy_live_navigation(
         if tick == 40:
             progress.observe(t, t, True)
     states = []
-    guard.localization_state_pub = SimpleNamespace(publish=lambda msg: states.append(json.loads(msg.data)))
+    guard.localization_state_pub = SimpleNamespace(
+        publish=lambda msg: states.append(json.loads(msg.data)))
     guard.tick()
     refresh(100.)
     guard.tick()
@@ -1057,7 +1058,8 @@ def test_position_status_separates_publication_from_registration_time(strict_run
     guard.registration_progress.observe(2., 3., True)
     update(20.)
     states = []
-    guard.localization_state_pub = SimpleNamespace(publish=lambda msg: states.append(json.loads(msg.data)))
+    guard.localization_state_pub = SimpleNamespace(
+        publish=lambda msg: states.append(json.loads(msg.data)))
     guard.publish_localization_state()
     status = states[-1]
     assert status['session_id'] == 'new-localization-session'

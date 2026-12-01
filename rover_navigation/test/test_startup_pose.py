@@ -53,9 +53,9 @@ def test_missing_or_malformed_hint_does_not_prevent_startup(saved):
     assert load_startup_pose(hint, db, occupancy)[0] == ''
 
 
-@pytest.mark.parametrize('expires,expected', [(1,False),(4102444800,True)])
-def test_temporary_ai_hint_expires(saved,expires,expected):
-    db,occupancy,hint,data=saved
-    data['expires_at']=expires
+@pytest.mark.parametrize('expires,expected', [(1, False), (4102444800, True)])
+def test_temporary_ai_hint_expires(saved, expires, expected):
+    db, occupancy, hint, data = saved
+    data['expires_at'] = expires
     hint.write_text(yaml.safe_dump(data))
-    assert bool(load_startup_pose(hint,db,occupancy)[0]) is expected
+    assert bool(load_startup_pose(hint, db, occupancy)[0]) is expected

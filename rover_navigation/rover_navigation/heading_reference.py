@@ -1,4 +1,5 @@
-"""Bound delayed, independent visual heading corrections in a continuous frame.
+"""
+Bound delayed, independent visual heading corrections in a continuous frame.
 
 This is a local odometry reference, never an FCU EKF or global map pose.
 Acquisition-time comparisons avoid interpreting camera delay as vehicle motion.
@@ -28,7 +29,7 @@ class HeadingReference:
         self.pending = None
 
     def reset_reference(self):
-        """A tracker reset/gap cannot replay a correction from the old epoch."""
+        """Discard the old correction when the tracker resets or loses continuity."""
         if (self.grace_deadline is not None
                 and self.last_observation - self.disagreement_since >= 1.0):
             self.disagreement_latched = True

@@ -372,7 +372,10 @@ class ExternalNavigation(Node):
         while self.deferred:
             estimate, header_stamp, received = self.deferred[0]
             age = now_ros - estimate.stamp
-            if now - received > min(self.health.max_gap_s, self.health.max_sample_age_s) or age > self.health.max_sample_age_s:
+            if (
+                now - received > min(self.health.max_gap_s, self.health.max_sample_age_s)
+                or age > self.health.max_sample_age_s
+            ):
                 self.deferred.popleft()
                 self.stale_samples_dropped += 1
                 continue
@@ -435,14 +438,16 @@ class ExternalNavigation(Node):
         velocity_late = v is None or now - self.velocity_at > FCU_VELOCITY_TIMEOUT_S
         if not velocity_late:
             age = self.get_clock().now().nanoseconds / 1e9 - stamp_seconds(v.header.stamp)
-            if v.header.frame_id != 'base_link' or age < -0.05 or stamp_seconds(v.header.stamp) <= 0:
+            if v.header.frame_id != 'base_link' or age < - \
+                    0.05 or stamp_seconds(v.header.stamp) <= 0:
                 return 'invalid FCU velocity frame or timestamp'
             vector = np.array([v.twist.linear.x, -v.twist.linear.y, -v.twist.linear.z])
             if not np.isfinite(vector).all():
                 return 'non-finite FCU velocity'
             velocity_late = age > FCU_VELOCITY_TIMEOUT_S
             if not velocity_late and self.health.last is not None:
-                self.speed_error = float(np.linalg.norm(vector[:2] - self.health.last.velocity[:2]))
+                self.speed_error = float(np.linalg.norm(
+                    vector[:2] - self.health.last.velocity[:2]))
             if np.linalg.norm(vector[:2]) > 1.5:
                 return 'FCU velocity exceeds low-speed rover envelope'
         if e is not None and not (
@@ -554,12 +559,22 @@ class ExternalNavigation(Node):
         continuing_healthy = inputs_healthy and not fcu_reason
         # Anchor one stationary recovery window to the first missing report.
         # Alternating gaps in velocity and EKF reports cannot extend it.
-        late_feedback = fcu_reason in ('waiting for FCU body velocity', 'waiting for fresh FCU estimator status')
-        if self.operational and inputs_healthy and late_feedback and self.feedback_pause_deadline is None:
+        late_feedback = fcu_reason in (
+            'waiting for FCU body velocity',
+            'waiting for fresh FCU estimator status',
+        )
+        if (
+            self.operational
+            and inputs_healthy
+            and late_feedback
+            and self.feedback_pause_deadline is None
+        ):
             # Anchor delayed packets to acquisition time as well as receipt time.
             velocity_at = self.velocity_at
             if self.velocity is not None:
-                age = self.get_clock().now().nanoseconds / 1e9 - stamp_seconds(self.velocity.header.stamp)
+                age = self.get_clock().now().nanoseconds / 1e9 - stamp_seconds(
+                    self.velocity.header.stamp
+                )
                 velocity_at = min(velocity_at, now - age)
             first_expiry = min(velocity_at + FCU_VELOCITY_TIMEOUT_S,
                                self.estimator_at + FCU_ESTIMATOR_REPORT_TIMEOUT_S)
@@ -608,7 +623,8 @@ class ExternalNavigation(Node):
                     now - self.last_packet_at if self.last_packet_at is not None else None
                 ),
                 'ready': ready,
-                'waiting_for_estimator_report': waiting_for_report and fcu_reason == 'waiting for fresh FCU estimator status',
+                'waiting_for_estimator_report': waiting_for_report
+                and fcu_reason == 'waiting for fresh FCU estimator status',
                 'waiting_for_fcu_feedback': waiting_for_report,
                 'fault_latched': bool(self.fault),
                 'coordinate_fault': self.coordinate_fault,

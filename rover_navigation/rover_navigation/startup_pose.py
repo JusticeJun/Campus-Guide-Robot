@@ -65,7 +65,8 @@ def load_startup_pose(filename, database, occupancy):
 
 
 def load_last_localization(filename, database, occupancy):
-    """Load a map-bound SEARCH HINT, never a ready verdict or current pose.
+    """
+    Load a map-bound SEARCH HINT, never a ready verdict or current pose.
 
     The robot may have moved after the accepted observation, including by hand.
     Search must retain its origin/global alternatives and require a new match.
@@ -101,7 +102,8 @@ def load_last_localization(filename, database, occupancy):
 
 def save_last_localization(filename, source, pose, captured_stamp_ns, received_at_ns,
                            odometry=None):
-    """Persist the accepted capture pose; never project drifting odometry to map.
+    """
+    Persist the accepted capture pose; never project drifting odometry to map.
 
     Called only by the background writer, not a ROS control callback. Source
     identity is supplied from the startup cache, so this never opens the map DB.
@@ -128,13 +130,17 @@ def save_last_localization(filename, source, pose, captured_stamp_ns, received_a
         try:
             if path.is_file() and path.stat().st_size <= 16384:
                 previous = json.loads(path.read_text())
-                if (isinstance(previous, dict) and previous.get('source') == source
-                        and previous.get('evidence') == LAST_LOCALIZATION_EVIDENCE
-                        and type(previous.get('captured_stamp_ns')) is int
-                        and previous['captured_stamp_ns'] >= captured_stamp_ns
-                        and type(previous.get('received_at_ns')) is int
-                        and previous['received_at_ns'] <= time.time_ns()+1_000_000_000
-                        and previous['captured_stamp_ns'] <= previous['received_at_ns']+200_000_000):
+                if (
+                    isinstance(previous, dict)
+                    and previous.get('source') == source
+                    and previous.get('evidence') == LAST_LOCALIZATION_EVIDENCE
+                    and type(previous.get('captured_stamp_ns')) is int
+                    and previous['captured_stamp_ns'] >= captured_stamp_ns
+                    and type(previous.get('received_at_ns')) is int
+                    and previous['received_at_ns'] <= time.time_ns() + 1_000_000_000
+                    and previous['captured_stamp_ns']
+                    <= previous['received_at_ns'] + 200_000_000
+                ):
                     return False
         except (OSError, ValueError, TypeError):
             pass  # A malformed old hint must not prevent a new accepted one.
@@ -165,6 +171,7 @@ def _write_atomic_hint(path, payload):
 
 class LastLocalizationWriter:
     """A bounded latest-only queue keeps flash I/O off the driving executor."""
+
     def __init__(self, filename, source):
         self.filename, self.source = filename, dict(source)
         self._condition = threading.Condition()
@@ -173,7 +180,9 @@ class LastLocalizationWriter:
         self._last_stamp_ns = 0
         self.last_saved_stamp_ns = 0
         self.last_error = ''
-        self._thread = threading.Thread(target=self._run, name='last-localization-writer', daemon=True)
+        self._thread = threading.Thread(
+            target=self._run, name='last-localization-writer', daemon=True
+        )
         self._thread.start()
 
     def submit(self, pose, captured_stamp_ns, received_at_ns, odometry=None):

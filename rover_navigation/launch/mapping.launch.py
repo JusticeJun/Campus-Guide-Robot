@@ -103,7 +103,8 @@ def setup(context):
     if viz == 'true':
         # RTAB-Map writes GUI preferences on exit: never give it the tracked
         # template or a map's acquisition/localization configuration to modify.
-        gui = Path(os.environ.get('ROS_HOME', str(Path.home() / '.ros'))) / 'campus_mapping_gui.ini'
+        gui = Path(os.environ.get('ROS_HOME', str(Path.home() / '.ros'))) / \
+                   'campus_mapping_gui.ini'
         gui.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(share / 'config/mapping_gui.ini', gui)
         # The native GUI requires two argv entries: -d and the INI path.

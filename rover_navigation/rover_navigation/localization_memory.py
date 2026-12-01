@@ -27,7 +27,8 @@ from rover_navigation.localization_database import source_identity
 
 
 def restore_selected_words(db):
-    """Restore missing binary vocabulary entries from intact local features.
+    """
+    Restore missing binary vocabulary entries from intact local features.
 
     Native localization can remap a retrieved feature's word id, then exit
     without saving its temporary dictionary. Reuse only an unambiguous exact
@@ -50,7 +51,7 @@ def restore_selected_words(db):
         'SELECT word_id,descriptor_size,descriptor FROM Feature '
         'WHERE node_id IN (SELECT id FROM selected_nodes) '
         'AND word_id IN (SELECT id FROM selected_words WHERE NOT EXISTS '
-        '(SELECT 1 FROM Word WHERE Word.id=selected_words.id))'):
+            '(SELECT 1 FROM Word WHERE Word.id=selected_words.id))'):
         # This runtime uses binary BRIEF/ORB words. A different or incomplete
         # format must use its native repair path, not an inferred conversion.
         if size not in (32, 64) or descriptor is None or len(descriptor) != size:
@@ -131,9 +132,11 @@ def restore_reverse_links(db):
     db.execute('DELETE FROM Link WHERE transform=zeroblob(48) AND EXISTS '
                '(SELECT 1 FROM NavigationMemoryReverse r WHERE '
                'r.from_id=Link.from_id AND r.to_id=Link.to_id AND r.type=Link.type)')
-    db.execute('DELETE FROM NavigationMemoryReverse WHERE NOT EXISTS '
-               '(SELECT 1 FROM Link l WHERE l.from_id=NavigationMemoryReverse.from_id '
-               'AND l.to_id=NavigationMemoryReverse.to_id AND l.type=NavigationMemoryReverse.type)')
+    db.execute(
+        'DELETE FROM NavigationMemoryReverse WHERE NOT EXISTS '
+        '(SELECT 1 FROM Link l WHERE l.from_id=NavigationMemoryReverse.from_id '
+        'AND l.to_id=NavigationMemoryReverse.to_id AND l.type=NavigationMemoryReverse.type)'
+    )
     missing = db.execute(
         'SELECT a.from_id,a.to_id,a.type,a.transform,a.information_matrix FROM Link a '
         'JOIN Node n1 ON n1.id=a.from_id JOIN Node n2 ON n2.id=a.to_id '
@@ -191,7 +194,8 @@ def optimized_positions(ids_blob, poses_blob):
 
 
 def global_nodes(ids_blob, poses_blob, valid_ids, max_nodes, pose=None, radius=15.0):
-    """Farthest-point cover of the entire map, including viewing direction.
+    """
+    Farthest-point cover of the entire map, including viewing direction.
 
     Selection changes retrieval membership only, never the saved map geometry.
     A hint reserves at most one quarter of the budget. A further tenth retains
@@ -255,7 +259,8 @@ def global_nodes(ids_blob, poses_blob, valid_ids, max_nodes, pose=None, radius=1
                 add(i)
             # A hint must never reduce the measured whole-map coverage.
             if distance.max() > original_coverage:
-                return [int(ids[i]) for i in previous], math.sqrt(max(0., float(original_coverage)))
+                return [int(ids[i]) for i in previous], math.sqrt(
+                    max(0., float(original_coverage)))
     return [int(ids[i]) for i in selected], math.sqrt(max(0., float(distance.max())))
 
 
@@ -269,7 +274,9 @@ def seed_working_memory(database, pose, radius=15.0, max_nodes=400, graph=None,
     an incomplete seed as usable. Do not call on a mapping/source database.
     """
     pose = [float(v) for v in pose]
-    if (len(pose) != 6 and not (global_selection and not pose)) or not all(math.isfinite(v) for v in pose):
+    if (len(pose) != 6 and not (global_selection and not pose)) or not all(
+        math.isfinite(v) for v in pose
+    ):
         raise ValueError('expected finite startup x y z roll pitch yaw')
     if not math.isfinite(radius) or radius <= 0 or max_nodes < 30:
         raise ValueError('invalid local memory radius or node budget')
@@ -297,9 +304,12 @@ def seed_working_memory(database, pose, radius=15.0, max_nodes=400, graph=None,
             )
             coverage = None
             if global_selection:
-                selected, coverage = global_nodes(ids_blob, poses_blob, valid_ids, max_nodes, pose, radius)
+                selected, coverage = global_nodes(
+                    ids_blob, poses_blob, valid_ids, max_nodes, pose, radius
+                )
             else:
-                selected = [node for distance, node in ranked if distance <= radius ** 2][:max_nodes]
+                selected = [node for distance,
+                            node in ranked if distance <= radius ** 2][:max_nodes]
             if len(selected) < 30:
                 return {'seeded': False, 'reason': 'too few mapped nodes near startup pose'}
             threshold = db.execute('SELECT max(time_enter) FROM Info').fetchone()[0]
@@ -327,7 +337,9 @@ def seed_working_memory(database, pose, radius=15.0, max_nodes=400, graph=None,
                 threshold = db.execute(
                     "SELECT max(datetime('now'), datetime(?, '+1 second'))", (previous,)
                 ).fetchone()[0]
-                db.execute('UPDATE Info SET time_enter=? WHERE time_enter=?', (threshold, previous))
+                db.execute(
+                    'UPDATE Info SET time_enter=? WHERE time_enter=?', (threshold, previous)
+                )
             else:
                 db.execute('UPDATE Node SET time_enter=? WHERE time_enter>=?', (older, threshold))
                 db.execute('UPDATE Word SET time_enter=? WHERE time_enter>=?', (older, threshold))
@@ -371,8 +383,14 @@ def main():
     parser.add_argument('--mode', choices=['auto', 'full', 'global'], default='auto')
     parser.add_argument('--radius', type=float, default=15.0)
     parser.add_argument('--nodes', type=int, default=400)
-    parser.add_argument('--rebuild-cache', action='store_true',
-                        help='Rebuild a private cache once from the preserved source if its dictionary cannot be restored')
+    parser.add_argument(
+        '--rebuild-cache',
+        action='store_true',
+        help=(
+            'Rebuild a private cache once from the preserved source if '
+            'its dictionary cannot be restored'
+        ),
+    )
     args = parser.parse_args()
     try:
         prepare_memory(args)
@@ -390,7 +408,8 @@ def main():
 
 
 def rebuild_global_cache(database, source, pose, radius, nodes):
-    """Replace only a validated private seed, before RTAB opens the working DB.
+    """
+    Replace only a validated private seed, before RTAB opens the working DB.
 
     Caller retains the launch writer lease. Ambiguous remapped feature words
     cannot be inferred from local descriptors; restore the source's original
@@ -403,7 +422,10 @@ def rebuild_global_cache(database, source, pose, radius, nodes):
         # A raw file copy/replacement cannot include another connection's WAL
         # or recover its rollback journal. Never delete those files to proceed.
         if any(Path(str(path)+suffix).exists() for suffix in ('-wal', '-shm', '-journal')):
-            raise ValueError('Cache rebuild requires a closed SQLite database without journal files: '+str(path))
+            raise ValueError(
+                'Cache rebuild requires a closed SQLite database without journal files: '
+                + str(path)
+            )
 
     require_standalone(source)
     require_standalone(database)
@@ -428,8 +450,13 @@ def rebuild_global_cache(database, source, pose, radius, nodes):
         require_standalone(pending)
         if source_identity(source) != identity:
             raise ValueError('Source map changed during cache rebuild')
-        reference = {'source': identity, **{
-            key: base64.b64encode(blob).decode('ascii') for key, blob in zip(('ids','poses'), graph)}}
+        reference = {
+            'source': identity,
+            **{
+                key: base64.b64encode(blob).decode('ascii')
+                for key, blob in zip(('ids', 'poses'), graph)
+            },
+        }
         reference_path = database.with_suffix('.global_graph.json')
         previous_reference = reference_path.read_bytes() if reference_path.exists() else None
         write_report(reference_path, reference)
@@ -504,8 +531,14 @@ def prepare_memory(args):
                                      global_selection=args.mode == 'global')
         if (args.mode == 'global' and getattr(args, 'rebuild_cache', False)
                 and report.get('reason') == 'dictionary incomplete; full repair required'):
-            print('Localization cache dictionary is inconsistent; rebuilding private cache from source', flush=True)
-            report = rebuild_global_cache(database, source, args.pose.split(), args.radius, args.nodes)
+            print(
+                'Localization cache dictionary is inconsistent; '
+                'rebuilding private cache from source',
+                flush=True,
+            )
+            report = rebuild_global_cache(
+                database, source, args.pose.split(), args.radius, args.nodes
+            )
         if args.mode == 'global' and not report['seeded']:
             raise ValueError('Bounded global initialization refused: ' + json.dumps(report))
         if not report['seeded'] and graph:

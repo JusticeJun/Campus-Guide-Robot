@@ -226,7 +226,12 @@ class PixhawkCommandAdapter(Node):
         external_block = self.externalnav_blocked()
         report_pause = (getattr(self, 'externalnav_waiting', False)
                         and time.monotonic() - self.externalnav_at <= 2.0)
-        if external_block and not report_pause and self.last_command is not None and abs(self.last_command[0]) > 0.0:
+        if (
+            external_block
+            and not report_pause
+            and self.last_command is not None
+            and abs(self.last_command[0]) > 0.0
+        ):
             self.request_fault_hold('external navigation unavailable')
         self.service_fault_hold()
         blocked = (
