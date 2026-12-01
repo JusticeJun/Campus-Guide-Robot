@@ -32,10 +32,11 @@ def yaw(msg):
 
 
 def test_visual_heading_correction_does_not_invent_measured_angular_velocity():
-    c=ContinuousOdometry()
-    c.update(observation(1.)); c.update(observation(1.05))
-    assert c.heading_reference.observe(1.025,0.,0.,.1)
-    output=c.update(observation(1.10))
+    c = ContinuousOdometry()
+    c.update(observation(1.))
+    c.update(observation(1.05))
+    assert c.heading_reference.observe(1.025, 0., 0., .1)
+    output = c.update(observation(1.10))
     assert 0. < yaw(output) <= .001500001
     assert output.twist.twist.angular.z == 0.
 
@@ -77,7 +78,7 @@ def test_signed_straight_motion_ignores_large_filter_position_and_yaw_correction
     integrator.update(observation(10, vx=velocity))
     for index in range(1, 21):
         output = integrator.update(observation(10+index*.1, vx=velocity,
-                                              raw_x=100.*(-1)**index, raw_y=50., raw_yaw=2.5))
+                                               raw_x=100.*(-1)**index, raw_y=50., raw_yaw=2.5))
     assert output.pose.pose.position.x == pytest.approx(2*velocity)
     assert output.pose.pose.position.y == pytest.approx(0.)
     assert yaw(output) == pytest.approx(0.)

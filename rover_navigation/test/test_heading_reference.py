@@ -29,19 +29,21 @@ def test_correction_is_bounded_and_not_reapplied_across_camera_delay():
 
 def test_reference_reset_expires_pending_correction():
     ref = HeadingReference()
-    ref.record(1., 0., 0., 0.); ref.record(1.1, 0., 0., 0.)
+    ref.record(1., 0., 0., 0.)
+    ref.record(1.1, 0., 0., 0.)
     assert ref.observe(1.05, 0., 0., .1)
     ref.reset_reference()
     assert ref.step(1.2, .1) == 0.
 
 
 def test_camera_arriving_before_filter_waits_for_acquisition_history():
-    ref=HeadingReference()
-    ref.record(1.,0.,0.,0.);ref.record(1.05,0.,0.,0.)
-    assert not ref.observe(1.08,0.,0.,.1)
-    assert ref.step(1.06,.01)==0.
-    ref.record(1.10,0.,0.,0.)
-    assert ref.accepted==1 and ref.step(1.15,.05)>0.
+    ref = HeadingReference()
+    ref.record(1., 0., 0., 0.)
+    ref.record(1.05, 0., 0., 0.)
+    assert not ref.observe(1.08, 0., 0., .1)
+    assert ref.step(1.06, .01) == 0.
+    ref.record(1.10, 0., 0., 0.)
+    assert ref.accepted == 1 and ref.step(1.15, .05) > 0.
 
 
 @pytest.mark.parametrize('angle', [.3, -.3])
@@ -62,7 +64,8 @@ def test_persistent_heading_disagreement_skips_correction_and_recovers(angle):
 
 def test_stale_duplicate_and_gap_measurements_do_not_change_heading():
     ref = HeadingReference()
-    ref.record(1., 0., 0., 0.); ref.record(2., 0., 0., 0.)
+    ref.record(1., 0., 0., 0.)
+    ref.record(2., 0., 0., 0.)
     assert not ref.observe(1.5, 0., 0., .1)
     ref.record(2.1, 0., 0., 0.)
     assert ref.observe(2.05, 0., 0., .1)

@@ -32,7 +32,6 @@ def isolate_fusion_test(monkeypatch):
                        '</Domain></CycloneDDS>')
 
 
-
 def test_scan_weight_uses_measured_travel_and_preserves_fallback(monkeypatch):
     isolate_fusion_test(monkeypatch)
     rclpy.init()

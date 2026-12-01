@@ -19,7 +19,8 @@ def rotate_planar_covariance(values, cosine, sine):
 
 
 def motion_covariance(values, source, visual_healthy=False, age=0.0, interval=0.0):
-    """Keep reported uncertainty; reduce noisy ICP influence beside healthy VO.
+    """
+    Keep reported uncertainty; reduce noisy ICP influence beside healthy VO.
 
     The Nov 15 departure had ~10x larger lidar velocity noise than camera
     noise, at twice the message rate. The old 3x sigma floor was insufficient.
@@ -140,7 +141,8 @@ class MeasurementHealth:
 
 
 def same_trajectory(previous, previous_distance, current, current_distance):
-    """A lost frame is not a reset: native RTAB retains pose until reset countdown.
+    """
+    Check whether native RTAB retained its pose across a lost frame.
 
     Distance travelled is reset by RTAB on reinitialization. The pose envelope
     also detects a reset for producers/tests without that counter.
@@ -153,6 +155,7 @@ def same_trajectory(previous, previous_distance, current, current_distance):
     a, b = previous.pose.pose.position, current.pose.pose.position
     if math.hypot(b.x-a.x, b.y-a.y) > .15 + dt:
         return False
+
     def yaw(q):
         return math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
     angle = yaw(current.pose.pose.orientation)-yaw(previous.pose.pose.orientation)

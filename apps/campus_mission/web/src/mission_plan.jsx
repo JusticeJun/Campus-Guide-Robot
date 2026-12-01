@@ -80,4 +80,3 @@ export function PlanOverlay({plan,map,size}){
   {points.map((p,i)=><PoseMarker key={i} pose={p} map={map} size={size}/>)}
  </g>;
 }
-

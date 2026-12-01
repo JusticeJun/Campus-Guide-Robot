@@ -3,7 +3,8 @@ from .lidar_navigation import configure_navigation_planning
 from .speed_policy import apply_speed_policy
 
 
-def configure_navigation(params, *, turn_speed_m_s, lidar_obstacles, needs_route, fused, externalnav):
+def configure_navigation(params, *, turn_speed_m_s, lidar_obstacles,
+                         needs_route, fused, externalnav):
     # Also cover per-map YAML that omits these and would inherit Humble's
     # 10 ms tick / 20 ms action acknowledgement deadline under camera load.
     bt_params = params['bt_navigator']['ros__parameters']

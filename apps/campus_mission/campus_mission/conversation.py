@@ -888,7 +888,7 @@ class Conversation:
                     decision['map_target']=pending['decision']['map_target']
                     decision['heading_reference']=pending['decision'].get('heading_reference')
                     from .map_target import scope_question
-                    decision['question']=scope_question(decision.get('question') or text,decision['map_target']) 
+                    decision['question']=scope_question(decision.get('question') or text,decision['map_target'])
                 if decision['task'] not in ('chat','status','clarify') or (
                         not model_dialogue and re.search(r'언제|역사|설립|누구|날씨|검색',text)):
                     self.set_clarification(conversation,None)

@@ -22,6 +22,7 @@ def json_safe(value):
 
 class SegmentedFile:
     """Single writer, bounded segment size; preserve every completed segment."""
+
     def __init__(self, directory, stem='trace', max_bytes=32*1024**2,
                  min_free=MIN_FREE_BYTES):
         self.directory = Path(directory)
@@ -60,6 +61,7 @@ class SegmentedFile:
 
 class AsyncTrace:
     """Disk stalls never block the ROS callback; losses are explicitly counted."""
+
     def __init__(self, directory, stem='trace', *, capacity=256, **options):
         self.directory = Path(directory)
         self.stem, self.options = stem, options
@@ -90,8 +92,14 @@ class AsyncTrace:
                 except queue.Empty:
                     continue
                 try:
-                    sink.write(json.dumps(json_safe({**value, 'logging_dropped': self.dropped}),
-                                          ensure_ascii=False, separators=(',', ':'), allow_nan=False))
+                    sink.write(
+                        json.dumps(
+                            json_safe({**value, 'logging_dropped': self.dropped}),
+                            ensure_ascii=False,
+                            separators=(',', ':'),
+                            allow_nan=False,
+                        )
+                    )
                     self.written += 1
                 finally:
                     self.queue.task_done()

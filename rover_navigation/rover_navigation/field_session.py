@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import signal
 import subprocess
-import sys
 import threading
 import time
 import urllib.request
@@ -50,7 +49,8 @@ def source_snapshot(session, source):
     with zipfile.ZipFile(session/'source.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
         for folder in folders:
             for path in sorted((source/folder).rglob('*')):
-                if not path.is_file() or (path.suffix not in extensions and path.name != 'CMakeLists.txt') or '__pycache__' in path.parts:
+                if not path.is_file() or (path.suffix not in extensions and path.name !=
+                                          'CMakeLists.txt') or '__pycache__' in path.parts:
                     continue
                 content = path.read_bytes()
                 name = str(path.relative_to(source))
@@ -78,7 +78,9 @@ def sample_web(session, stop, trace):
             if stop.is_set():
                 break
             try:
-                with opener.open(urllib.request.Request(base+endpoint, headers=headers), timeout=2.) as response:
+                with opener.open(
+                    urllib.request.Request(base + endpoint, headers=headers), timeout=2.0
+                ) as response:
                     data = response.read(4*1024**2+1)
                     if len(data) > 4*1024**2:
                         raise ValueError('Web diagnostic response exceeds limit')
@@ -92,8 +94,15 @@ def sample_web(session, stop, trace):
                             raise ValueError('Expected JPEG preview')
                         filename = f'camera/{now}.jpg'
                         (session/filename).write_bytes(data)
-                        trace.write({'event': 'camera', 'time_ns': now, 'capture_ros_s': stamp,
-                                     'file': filename, 'note': 'preview; use bag TF at capture time'})
+                        trace.write(
+                            {
+                                'event': 'camera',
+                                'time_ns': now,
+                                'capture_ros_s': stamp,
+                                'file': filename,
+                                'note': 'preview; use bag TF at capture time',
+                            }
+                        )
                     else:
                         state = json.loads(redact(data.decode()))
                         # Exclude public URL, unrelated past conversations and full history.
@@ -162,13 +171,17 @@ def run(command, root, *, web_samples=True):
     def read_output(stream, event):
         for line in stream:
             trace.write({'event': event, 'time_ns': time.time_ns(), 'line': redact(line.rstrip())})
-    journal_thread = threading.Thread(target=read_output, args=(journal.stdout, 'journal'), daemon=True)
+    journal_thread = threading.Thread(
+        target=read_output, args=(journal.stdout, 'journal'), daemon=True
+    )
     journal_thread.start()
     child = subprocess.Popen(command, env=env, start_new_session=True,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     process_state.update(state='running')
     write_process_status(status_path, process_state)
-    output_thread = threading.Thread(target=read_output, args=(child.stdout, 'navigation_output'), daemon=True)
+    output_thread = threading.Thread(
+        target=read_output, args=(child.stdout, 'navigation_output'), daemon=True
+    )
     output_thread.start()
     handlers = {}
     requested_stop = False
@@ -205,8 +218,13 @@ def run(command, root, *, web_samples=True):
                     empty_checks = 0
                 if empty_checks >= 2:
                     launcher_stuck = True
-                    trace.write({'event': 'launcher_exited_after_actions', 'time_ns': time.time_ns(),
-                                 'reason': 'requested shutdown; no live launch actions remain'})
+                    trace.write(
+                        {
+                            'event': 'launcher_exited_after_actions',
+                            'time_ns': time.time_ns(),
+                            'reason': 'requested shutdown; no live launch actions remain',
+                        }
+                    )
                     child.kill()
                     code = child.wait()
                     break
@@ -239,7 +257,9 @@ def run(command, root, *, web_samples=True):
         process_state.update(state='failed' if code else 'stopped', reason=reason,
                              returncode=code, end_time_ns=time.time_ns())
         write_process_status(status_path, process_state)
-        trace.write({'event': 'session_end', 'time_ns': time.time_ns(), 'returncode': child.returncode})
+        trace.write({'event': 'session_end',
+                     'time_ns': time.time_ns(),
+                     'returncode': child.returncode})
         trace.close()
         manifest.update(state='finished', end_time_ns=time.time_ns(), returncode=code,
                         child_returncode=child.returncode,
@@ -247,7 +267,9 @@ def run(command, root, *, web_samples=True):
         try:
             manifest_path.write_text(redact(json.dumps(manifest, indent=2)))
             from rover_navigation.field_review import review
-            (session/'summary.json').write_text(json.dumps(review(session), ensure_ascii=False, indent=2))
+            (session / 'summary.json').write_text(
+                json.dumps(review(session), ensure_ascii=False, indent=2)
+            )
         except (OSError, ValueError, KeyError):
             pass
     return code

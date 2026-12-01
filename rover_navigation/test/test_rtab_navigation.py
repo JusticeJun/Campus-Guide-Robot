@@ -214,13 +214,15 @@ def test_static_costmaps_and_existing_vehicle_settings_are_preserved():
     a.pop('odom_topic')
     b.pop('odom_topic')
     assert a['max_velocity'] == [.4, 0., .288]
-    a.pop('max_velocity'); b.pop('max_velocity')
+    a.pop('max_velocity')
+    b.pop('max_velocity')
     assert a.pop('min_velocity') == [0., 0., -.288]
     b.pop('min_velocity')
     assert a.pop('smoothing_frequency') == 20.0
     b.pop('smoothing_frequency')
     assert a['max_accel'] == [.12, 0., .4]
-    a.pop('max_accel'); b.pop('max_accel')
+    a.pop('max_accel')
+    b.pop('max_accel')
     assert a == b
     for name in ('local_costmap', 'global_costmap'):
         p = config[name][name]['ros__parameters']

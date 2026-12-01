@@ -60,7 +60,8 @@ def odometry_component_parameters(spec):
 
 
 def camera_vo_container(runtime, *, fused=True, camera_auto_reset=True):
-    """Return composed camera/VO and optional IMU filter actions; caller owns mount TF.
+    """
+    Return composed camera/VO and optional IMU filter actions; caller owns mount TF.
 
     Camera images stay inside this process for VO and web JPEG encoding. Only
     throttled JPEGs leave it for the web; source RGB-D and VO policy are preserved.
