@@ -1,100 +1,195 @@
-import React,{useState,useEffect,useRef} from 'react';
+import {useState,useEffect,useLayoutEffect,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
-import {Waves,Compass,MapPin,Camera,Send,Navigation,Pause,Play,Square,ArrowUpRight,Plus,Minus,LocateFixed,Settings2,History,Check,AlertCircle,Radio,ChevronRight,Download,Eye,Link,X,Map,RefreshCw} from 'lucide-react';
+import {Waves,Compass,MapPin,Camera,Navigation,Play,Square,ArrowUpRight,Plus,LocateFixed,Settings2,History,Check,AlertCircle,Radio,Eye,X,RefreshCw,Pencil,Trash2} from 'lucide-react';
+import roverMascot from './assets/baekgyeong-rover.png';
+import {lockPageZoom} from './dashboard_gestures.js';
+import {ConversationHistory} from './conversation_history.jsx';
+import {MapSelectionPanel,selectionReady} from './map_selection.jsx';
+import {missionProgress,preparationPhases,departureReady,serviceNotice,requestCancellation} from './mission_flow.mjs';
+import {currentVehiclePose,finitePose,displayGeometryKey,restoreDisplayGeometry} from './map_state.mjs';
+import {api,json,uid,submitLocationChoice} from './dashboard_api.js';
+import {CameraPanel,ConversationMissions} from './mission_display.jsx';
+import {MapPanel} from './map_panel.jsx';
+import {ChatPanel} from './chat_panel.jsx';
 
-const stateNames={planning:'경로 준비',navigating:'이동 중',capturing:'현장 촬영',analyzing:'AI 분석',succeeded:'임무 완료',failed:'실행 실패',analysis_failed:'분석 재확인 필요',pausing:'정지 확인 중',paused:'일시정지',canceling:'취소 중',canceled:'취소됨',interrupted:'중단됨'};
-const incomingAccess=new URLSearchParams(location.hash.slice(1)).get('access');
-if(incomingAccess){sessionStorage.setItem('campus-token',incomingAccess);history.replaceState(null,'',location.pathname+location.search);}
-const accessKey=sessionStorage.getItem('campus-token')||'';
-async function api(url, options={}){
- const r=await fetch(url,{...options,headers:{Authorization:'Bearer '+accessKey,'Content-Type':'application/json',...options.headers}});
- if(r.status===401)throw Error('전달받은 제어 링크로 접속해 주세요.');
- if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(typeof j.detail==='string'?j.detail:'요청을 처리하지 못했습니다.');}
- return r;
-}
-const json=async(url,body)=> (await api(url,body?{method:'POST',body:JSON.stringify(body)}:{})).json();
-const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-const clock=t=>new Date(t*1000).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
+lockPageZoom();
 
-function ProtectedImage({url,refresh=0,alt,...props}){
- const [src,setSrc]=useState('');const [error,setError]=useState(false);
- useEffect(()=>{let stop=false,object='';let timer;async function load(){try{const r=await api(url);const blob=await r.blob();if(stop)return;const next=URL.createObjectURL(blob);if(object)URL.revokeObjectURL(object);object=next;setSrc(next);setError(false);}catch{if(!stop){setError(true);setSrc('');}}finally{if(refresh&&!stop)timer=setTimeout(load,refresh);}}load();return()=>{stop=true;clearTimeout(timer);if(object)URL.revokeObjectURL(object);};},[url,refresh]);
- return src&&!error?<img src={src} alt={alt} {...props}/>:<div className="image-empty"><Camera size={30}/><span>{alt}</span><small>연결되면 최신 영상이 표시됩니다</small></div>;
-}
-
-function MapPanel({data,selected,onSelect,edit,onMapPose}){
- const svg=useRef(); const [zoom,setZoom]=useState(1);const [offset,setOffset]=useState([0,0]);const drag=useRef();const origin=useRef();const [url,setUrl]=useState('');
- const m=data.map, rover=data.rover;const w=m.width,h=m.height;
- useEffect(()=>{let u='',alive=true;api('/api/map.png?v='+m.fingerprint).then(r=>r.blob()).then(b=>{u=URL.createObjectURL(b);if(alive)setUrl(u);else URL.revokeObjectURL(u);}).catch(()=>{if(alive)setUrl('');});return()=>{alive=false;if(u)URL.revokeObjectURL(u)};},[m.fingerprint]);
- const project=p=>{const dx=p.x-m.origin[0],dy=p.y-m.origin[1],a=m.origin[2];return [(Math.cos(a)*dx+Math.sin(a)*dy)/m.resolution-.5,h-.5-(-Math.sin(a)*dx+Math.cos(a)*dy)/m.resolution];};
- const world=([u,v])=>{let x=(u+.5)*m.resolution,y=(h-v-.5)*m.resolution,a=m.origin[2];return {x:m.origin[0]+Math.cos(a)*x-Math.sin(a)*y,y:m.origin[1]+Math.sin(a)*x+Math.cos(a)*y};};
- const pt=e=>{const p=svg.current.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const r=p.matrixTransform(svg.current.getScreenCTM().inverse());return [r.x,r.y];};
- const vb=[offset[0],offset[1],w/zoom,h/zoom];
- function down(e){if(e.button!==0)return;const p=pt(e);if(edit){origin.current=p;}else{drag.current={p,offset:[...offset]};}e.currentTarget.setPointerCapture(e.pointerId);}
- function move(e){if(drag.current){const p=pt(e);setOffset([offset[0]+drag.current.p[0]-p[0],offset[1]+drag.current.p[1]-p[1]]);}}
- function up(e){if(edit&&origin.current){const a=world(origin.current),b=world(pt(e));const dist=Math.hypot(a.x-b.x,a.y-b.y);onMapPose({...a,yaw:dist>.1?Math.atan2(b.y-a.y,b.x-a.x):edit.observation_pose.yaw});origin.current=null;}drag.current=null;}
- const path=(rover.path||[]).map(p=>project(p).join(',')).join(' ');
- return <section className="card map-card"><div className="card-head"><div><span className="eyebrow">CAMPUS NAVIGATION</span><h2>캠퍼스 지도 <span className="map-tag">{m.map_id}</span></h2></div><span className="legend"><i/>등록 장소 <i className="mint"/>주행 경로</span></div>
- <div className={'map-stage '+(edit?'editing':'')}><svg ref={svg} viewBox={vb.join(' ')} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={()=>{drag.current=null;origin.current=null;}} onWheel={e=>setZoom(z=>Math.max(1,Math.min(4,z*(e.deltaY<0?1.1:.9))))} aria-label={m.map_id+" 목적지와 차량 위치 지도"}>
- {url&&<image href={url} width={w} height={h}/>}
- {path&&<polyline points={path} fill="none" stroke="#13b9ac" strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={rover.path_age>10?.35:.95}/>}
- {m.places.map((p,i)=>{const [x,y]=project(p.observation_pose);return <g key={p.id} transform={`translate(${x} ${y})`} onPointerDown={e=>{if(!edit)e.stopPropagation();}} onClick={()=>!edit&&onSelect(p.id)} role="button" tabIndex="0" onKeyDown={e=>e.key==='Enter'&&onSelect(p.id)} aria-label={p.name} className={'map-pin '+(selected===p.id?'selected':'')}><circle r={selected===p.id?44:34} fill={selected===p.id?'#006bb7':'#fff'} stroke="#006bb7" strokeWidth="4"/><text textAnchor="middle" dy="11" fill={selected===p.id?'white':'#006bb7'} fontSize="31" fontWeight="800">{i+1}</text><g transform={`rotate(${-(p.observation_pose.yaw-m.origin[2])*180/Math.PI})`}><path d="M 46 -9 L 72 0 L 46 9 Z" fill="#006bb7"/></g><rect x="-67" y="51" rx="14" width="134" height="43" fill="white" opacity=".95"/><text textAnchor="middle" y="80" fontSize="24" fill="#163a54" fontWeight="700">{p.name}</text></g>;})}
- {rover.pose&&(()=>{const [x,y]=project(rover.pose);return <g transform={`translate(${x} ${y}) rotate(${-(rover.pose.yaw-m.origin[2])*180/Math.PI})`}><circle r="33" fill="#14b8a6" opacity=".2"/><path d="M 24 0 L -17 -14 L -9 0 L -17 14 Z" fill="#038c80" stroke="white" strokeWidth="3"/></g>;})()}
- {edit&&(()=>{const [x,y]=project(edit.observation_pose);return <g transform={`translate(${x} ${y}) rotate(${-(edit.observation_pose.yaw-m.origin[2])*180/Math.PI})`}><circle r="32" fill="none" stroke="#f28c28" strokeWidth="5"/><path d="M 0 0 L 90 0 M 70 -14 L 90 0 L 70 14" fill="none" stroke="#f28c28" strokeWidth="6"/></g>;})()}
- <g transform={`translate(${offset[0]+50/zoom} ${offset[1]+(h-70)/zoom})`} aria-label="지도 축척 5미터"><path d={`M 0 ${-12/zoom} V 0 H ${5/m.resolution} V ${-12/zoom}`} fill="none" stroke="#284553" strokeWidth={4/zoom}/><text y={30/zoom} fontSize={26/zoom} fill="#284553">5 m</text></g>
- </svg><div className="map-topnote"><span className="dot"/>{edit?'지도에서 시작점을 누르고 바라볼 방향으로 드래그':rover.pose?'실시간 차량 위치':'차량 위치 수신 대기'}</div><div className="map-controls"><button aria-label="확대" onClick={()=>setZoom(z=>Math.min(4,z*1.2))}><Plus size={18}/></button><button aria-label="축소" onClick={()=>setZoom(z=>Math.max(1,z/1.2))}><Minus size={18}/></button><button aria-label="전체 지도" onClick={()=>{setZoom(1);setOffset([0,0]);}}><LocateFixed size={18}/></button></div></div>
- <div className="map-footer"><span><Map size={14}/> {m.resolution*100} cm / pixel</span><span>화살표는 관찰 시 바라보는 방향입니다</span></div></section>;
+function WebUpdateNotice(){
+ const [available,setAvailable]=useState(false);
+ useEffect(()=>{
+  const version=document.querySelector('meta[name="campus-web-build"]')?.content;
+  if(!version)return;
+  let stopped=false,checking=false;
+  async function check(){
+   if(document.hidden||checking)return;
+   checking=true;
+   try{
+    const response=await fetch('/index.html',{cache:'no-store'});
+    if(!response.ok)return;
+    const html=new DOMParser().parseFromString(await response.text(),'text/html');
+    const next=html.querySelector('meta[name="campus-web-build"]')?.content;
+    if(!stopped&&next&&next!==version)setAvailable(true);
+   }catch{}finally{checking=false;}
+  }
+  check();const timer=setInterval(check,30000);
+  document.addEventListener('visibilitychange',check);
+  return()=>{stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',check);};
+ },[]);
+ return available&&<div className="notice web-update" role="status"><span>화면이 업데이트됐어요. 새로고침하면 새 기능을 사용할 수 있어요.</span><button className="secondary" onClick={()=>location.reload()}><RefreshCw size={15}/>새로고침</button></div>;
 }
 
-function StartupPanel({data,busy,connected,action,tell}){
+function StartupPanel({data,busy,connected,conversation,action,tell}){
  const s=data.startup, f=data.rover.fcu, phase=s.phase;
- const preparing=['starting','localizing','recovering','arming','canceling'].includes(phase);
+ const preparing=preparationPhases.includes(phase);
  const failed=['failed','cancel_failed'].includes(phase);
  const recoveryNeeded=data.rover.external_navigation?.fault_latched||data.rover.reason?.startsWith('stop_latched:');
  const elapsed=Math.max(0,s.elapsed_seconds||0);
- const labels={idle:'출발 준비',starting:'센서와 주행 서비스 시작 중',localizing:'위치·센서 준비 중',recovering:'오류 복구·준비 중',arming:'GUIDED 전환·시동 확인 중',ready:'준비 절차 완료',failed:'준비 확인 필요',canceling:'준비 취소 확인 중',canceled:'준비 취소됨',cancel_failed:'취소 확인 필요'};
- const vehicleReady=data.rover.ready&&data.rover.map_match&&!!data.rover.pose&&f?.connected&&f.armed&&f.mode==='GUIDED'&&!recoveryNeeded;
+ const labels={idle:'출발 준비',starting:'차량 연결 중',localizing:'현재 위치 확인 중',localized:'현재 위치 확인 완료',recovering:'위치 다시 확인 중',arming:'출발 준비 중',ready:'준비 절차 완료',failed:'준비 확인 필요',canceling:'준비 취소 확인 중',canceled:'준비 취소됨',cancel_failed:'취소 확인 필요'};
+ const flow=connected?missionProgress(data):null;
+ const telemetryCurrent=connected&&data.rover.connected&&data.rover.telemetry_fresh!==false;
+ const outdatedLocation=phase==='localized'&&!currentVehiclePose(data,connected);
+ const chatPreparing=data.chat?.busy&&data.chat.phase==='preparing';
+ const otherOwner=chatPreparing&&data.chat.conversation_id!==conversation;
+ const cancelBody=chatPreparing?requestCancellation(data.chat):s.request_id?{request_id:s.request_id}:null;
+ const vehicleReady=departureReady(data,connected);
  return <section className={'card vehicle-controls startup-panel '+(failed?'startup-failed':'')} aria-busy={preparing}>
-  <div className="startup-main"><div className="startup-heading"><h3><Radio size={17}/>{recoveryNeeded&&!preparing?'주행 중단 · 복구 필요':vehicleReady&&!preparing?'준비 완료':labels[phase]||'주행 서비스'}</h3>{preparing&&<span className="startup-clock"><RefreshCw className="startup-spin" size={14}/>{Math.floor(elapsed/60)}분 {elapsed%60}초 경과</span>}</div>
-  <p className="startup-message" role="status">{recoveryNeeded&&!preparing?(data.rover.external_navigation?.coordinate_fault||data.rover.external_navigation?.reason?.includes('discontinuity')?'추정 위치가 갑자기 바뀌어 주행이 중단됐습니다. 아래 복구 버튼으로 다시 준비할 수 있습니다.':'주행 오류가 남아 있습니다. 아래 복구 버튼으로 다시 준비할 수 있습니다.'):vehicleReady&&!preparing?'GUIDED·시동 완료. 목적지를 선택하세요. 목표를 주기 전에는 이동하지 않습니다.':phase==='ready'&&!vehicleReady?'현재 준비 상태가 해제됐습니다. 아래 상태를 확인하고 다시 준비를 눌러 주세요.':s.message}</p>
-  <div className="startup-checks">{(s.checks||[]).map(c=><span key={c.id} className={c.ok?'verified':'pending'}><i>{c.ok?<Check size={12}/>:<span/>}</i>{c.label}<small>{c.ok?'확인':'대기'}</small></span>)}</div>
-  {recoveryNeeded&&<p className="startup-help">복구 버튼은 시동 해제 → 입력 안정 확인 → 오류 해제 → GUIDED·시동 순으로 진행합니다. 지도는 유지되며 완료 후 목적지를 다시 선택하세요.</p>}
-  {failed&&<p className="startup-help">센서와 지도는 유지됩니다. 표시된 원인이 해소되면 다시 준비를 눌러 주세요.</p>}
-  <div className="startup-footer"><span>{f?.connected?`${f.mode} · ${f.armed?'시동 켜짐':'시동 꺼짐'}`:'Pixhawk 상태 수신 대기'}</span><span>{connected?'상태 자동 갱신 중':'웹 연결 끊김 · 재연결 중'}</span></div></div>
-  <div className="vehicle-buttons"><button className="primary" disabled={!connected||busy||!!data.active||preparing||vehicleReady||phase==='cancel_failed'} onClick={()=>action(async()=>{await json('/api/vehicle/prepare',{});tell(recoveryNeeded?'오류 복구를 시작합니다. 이전 목적지는 자동 재개하지 않습니다.':'주행 준비를 시작합니다. 아래 단계별 상태를 확인하세요.');})}><Play size={15}/>{vehicleReady?'준비 완료 · 시동 켜짐':recoveryNeeded?'오류 복구 · 다시 준비':['ready','failed','canceled'].includes(phase)?'다시 준비 · 시동':'주행 준비 · 시동'}</button>
-  {(preparing||phase==='cancel_failed')&&<button className="secondary" disabled={!connected||busy||phase==='canceling'} onClick={()=>action(async()=>{await json('/api/vehicle/cancel-prepare',{});tell('준비 취소를 요청했습니다. 센서와 지도는 유지됩니다.');})}><Square size={15}/>{phase==='canceling'?'취소 확인 중':'준비 취소'}</button>}
-  <button className="secondary" disabled={!connected||busy||!f?.connected||phase==='canceling'} onClick={()=>action(async()=>{await json('/api/vehicle/disarm',{});tell('시동을 해제했습니다. 지도·센서는 유지됩니다.');})}>시동 해제</button></div>
+  <div className="startup-main"><div className="startup-heading"><h3><Radio size={17}/>{!connected?'차량 상태 확인 대기':flow?flow.title:recoveryNeeded&&!preparing?'주행 중단 · 복구 필요':vehicleReady&&!preparing?'준비 완료':outdatedLocation?'현재 위치 재확인':phase==='ready'?'출발 준비 재확인':labels[phase]||'주행 서비스'}</h3>{preparing&&connected&&<span className="startup-clock"><RefreshCw className="startup-spin" size={14}/>{Math.floor(elapsed/60)}분 {elapsed%60}초 경과</span>}</div>
+  <p className="startup-message" role="status">{!connected?'웹 연결이 끊겨 현재 차량 상태를 확인할 수 없습니다.':flow?flow.message:recoveryNeeded&&!preparing?(data.rover.external_navigation?.coordinate_fault||data.rover.external_navigation?.reason?.includes('discontinuity')?'위치가 갑자기 달라져 멈췄습니다. 다시 준비를 눌러 주세요.':'주행을 계속할 수 없어 멈췄습니다. 다시 준비를 눌러 주세요.'):vehicleReady&&!preparing?'출발할 수 있습니다. 지도에서 목적지와 경로를 확인해 주세요.':outdatedLocation?'이전에 확인한 위치를 다시 확인해야 합니다.':phase==='ready'&&!vehicleReady?'준비 상태가 바뀌었습니다. 다시 준비를 눌러 주세요.':s.message}</p>
+  <div className="startup-checks">{(s.checks||[]).map(c=><span key={c.id} className={telemetryCurrent&&c.ok?'verified':'pending'}><i>{telemetryCurrent&&c.ok?<Check size={12}/>:<span/>}</i>{c.label}<small>{!telemetryCurrent?'미확인':c.ok?'확인':'대기'}</small></span>)}</div>
+  <div className="startup-footer"><span>{!telemetryCurrent||f?.connected&&typeof f.armed!=='boolean'?'시동 상태 미확인':f?.connected?(f.armed?'시동 켜짐':'시동 꺼짐'):'차량 연결 대기'}</span><span>{!connected?'웹 연결 끊김 · 재연결 중':telemetryCurrent?'차량 상태 수신 중':'차량 상태 수신 대기'}</span></div></div>
+  <div className="vehicle-buttons"><button className="primary" disabled={!connected||busy||data.offline_gpu_busy||data.chat?.busy||(data.edge?.busy&&!data.edge.preloading)||!!data.rover.external_goal||!!data.active||preparing||vehicleReady||phase==='cancel_failed'} onClick={()=>action(async()=>{await json(recoveryNeeded?'/api/vehicle/recover':'/api/vehicle/prepare',{});tell(recoveryNeeded?'오류 복구를 시작합니다. 이전 목적지는 자동 재개하지 않습니다.':'출발 준비를 시작합니다.');})}><Play size={15}/>{vehicleReady?'준비 완료':recoveryNeeded?'다시 준비':['ready','failed','canceled'].includes(phase)?'다시 준비':'출발 준비'}</button>
+  {(preparing||phase==='cancel_failed')&&!otherOwner&&<button className="secondary" disabled={!connected||busy||phase==='canceling'||!cancelBody} onClick={()=>action(async()=>{await json(chatPreparing?'/api/cancel':'/api/vehicle/cancel-prepare',cancelBody);tell('준비 취소를 요청했습니다. 센서와 지도는 유지됩니다.');})}><Square size={15}/>{phase==='canceling'?'취소 확인 중':'준비 취소'}</button>}
+  <button className="secondary" disabled={!telemetryCurrent||busy||!f?.connected||phase==='canceling'} onClick={()=>action(async()=>{await json('/api/vehicle/disarm',{});tell('시동을 해제했습니다. 지도·센서는 유지됩니다.');})}>시동 해제</button></div>
  </section>;
 }
 
+function PlaceEditor({edit,setEdit,existing,disabled,busy,poseAvailable,onSave,onPose}){
+ const [aliases,setAliases]=useState(edit.aliases.join(', '));
+ const categories={landmark:'주요 지점',building_entrance:'건물 입구',cafe:'카페',parking:'주차장',smoking_area:'흡연 구역',trash_bin:'쓰레기통'};
+ return <form className="edit-panel" aria-label={existing?'장소 수정':'장소 등록'} onSubmit={e=>{e.preventDefault();if(!disabled&&finitePose(edit.observation_pose))onSave({...edit,name:edit.name.trim(),aliases:[...new Set(aliases.split(/[,，]/).map(a=>a.trim()).filter(Boolean))]});}}>
+  <div className="card-head"><h3><MapPin size={18}/>{existing?'장소 수정':'새 장소 등록'}</h3><button type="button" aria-label="편집 닫기" disabled={busy} onClick={()=>setEdit(null)}><X size={20}/></button></div>
+  <p>지도에서 위치를 누르고 바라볼 방향으로 드래그하세요. 이름과 설명도 함께 저장됩니다.</p>
+  <label>장소 이름<input autoFocus required maxLength={80} value={edit.name} onChange={e=>setEdit({...edit,name:e.target.value})}/></label>
+  <label>다른 이름 <span>· 쉼표로 구분</span><input value={aliases} placeholder="예: 누리관 입구, 누리" onChange={e=>setAliases(e.target.value)}/></label>
+  <label>분류<select value={edit.category} onChange={e=>setEdit({...edit,category:e.target.value})}>{!categories[edit.category]&&<option value={edit.category}>{edit.category}</option>}{Object.entries(categories).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+  <label>장소 설명<textarea aria-label="장소 설명" maxLength={500} rows={2} value={edit.note} placeholder="어디를 바라보는 지점인지 적어 주세요" onChange={e=>setEdit({...edit,note:e.target.value})}/></label>
+  <div className="edit-coords">{['x','y','yaw'].map(k=><label key={k}>{k==='yaw'?'방향 (°)':k.toUpperCase()+' (m)'}<input required type="number" step="any" value={Number.isFinite(edit.observation_pose?.[k])?Number((edit.observation_pose[k]*(k==='yaw'?180/Math.PI:1)).toFixed(3)):''} onChange={e=>setEdit({...edit,observation_pose:{...edit.observation_pose,[k]:e.target.value===''?null:Number(e.target.value)*(k==='yaw'?Math.PI/180:1)},approximate:true,source:'operator'})}/></label>)}</div>
+  <button type="button" className="secondary full" disabled={disabled||!poseAvailable} onClick={onPose}><LocateFixed size={16}/>현재 로버 위치·방향 가져오기</button>
+  <button className="primary full" disabled={disabled||!edit.name.trim()||!finitePose(edit.observation_pose)}><Check size={16}/>변경사항 저장</button>
+ </form>;
+}
+
+function DeletePlaceDialog({place,busy,disabled,onClose,onDelete}){
+ const dialog=useRef();
+ useEffect(()=>{const d=dialog.current;d.showModal();return()=>d.close();},[]);
+ return <dialog ref={dialog} className="delete-dialog" aria-labelledby="delete-place-title" aria-describedby="delete-place-description" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
+  <div className="delete-symbol"><Trash2 size={24}/></div><h2 id="delete-place-title">{place.name}을(를) 삭제할까요?</h2>
+  <p id="delete-place-description">이 지도의 목적지 목록에서 삭제됩니다.<br/>이전 임무 기록과 촬영한 사진은 그대로 남습니다.</p>
+  <div className="dialog-actions"><button autoFocus className="secondary" disabled={busy} onClick={onClose}>유지하기</button><button className="danger" disabled={disabled} onClick={onDelete}>{busy?'삭제 중…':'장소 삭제'}</button></div>
+ </dialog>;
+}
+
 function App(){
- const [data,setData]=useState(null),[selected,setSelected]=useState('nuri'),[prompt,setPrompt]=useState(''),[busy,setBusy]=useState(false),[toast,setToast]=useState(''),[reply,setReply]=useState(''),[edit,setEdit]=useState(null),[tab,setTab]=useState('mission'),[connected,setConnected]=useState(false),[dismissed,setDismissed]=useState(null);
+ const [data,setData]=useState(null),[selected,setSelected]=useState(''),[busy,setBusy]=useState(false),[toast,setToast]=useState(''),[edit,setEdit]=useState(null),[tab,setTab]=useState('mission'),[connected,setConnected]=useState(false),[deleting,setDeleting]=useState(null),[plan,setPlan]=useState(null),[clarification,setClarification]=useState(null);
+ const [chatCurrent,setChatCurrent]=useState(false),[revision,setRevision]=useState(0);
+ const [connectionError,setConnectionError]=useState(''),[visible,setVisible]=useState(!document.hidden);
+ const actionInFlight=useRef(false),stateSequence=useRef(0),previousMap=useRef(null);
+ const [thread,setThread]=useState(null),[missionHistory,setMissionHistory]=useState(null);
+ const [mapContext,setMapContext]=useState(null),[picking,setPicking]=useState(null);
+ function chooseTarget(){if(!chatCurrent||!connected||!mapContext||mapContext.map_fingerprint!==data?.map.fingerprint)return;setEdit(null);setPicking({context:mapContext,kind:mapContext.selection_kind==='rectangle'||['suggested_observation_area','user_map_region'].includes(plan?.plan?.source)?'rectangle':'point',point:null,points:[],closed:false,pan:false});document.querySelector('.map-card')?.scrollIntoView({behavior:'smooth',block:'center'});}
+ async function submitTarget(){if(!selectionReady(picking)||selectionLocked||picking.context.id!==mapContext?.id||picking.context.map_fingerprint!==data?.map.fingerprint)return;const geometry=picking.kind==='point'?picking.point:{kind:picking.kind,points:picking.points};await action(async()=>{await json('/api/requests',{text:picking.kind==='point'?'지도에 표시한 지점에 도착하도록 이어서 계획해 줘':'지도에 그린 구간을 탐색하도록 이어서 계획해 줘',request_key:uid(),conversation_id:conversation,map_target:{...geometry,context_id:picking.context.id,map_fingerprint:picking.context.map_fingerprint}});setPicking(null);continueConversation();});}
+ const [reviewing,setReviewing]=useState(()=>sessionStorage.getItem('campus-reviewing-conversation')===sessionStorage.getItem('campus-active-conversation')&&!!sessionStorage.getItem('campus-active-conversation'));
+ const [conversation,setConversation]=useState(()=>sessionStorage.getItem('campus-active-conversation')||uid());
+ useEffect(()=>{setPicking(null);},[conversation,mapContext?.id,data?.map.fingerprint]);
+ useEffect(()=>{sessionStorage.setItem('campus-active-conversation',conversation);},[conversation]);
+ function openConversation(id,saved=null){setChatCurrent(false);setReviewing(!!saved);if(saved)sessionStorage.setItem('campus-reviewing-conversation',id);else sessionStorage.removeItem('campus-reviewing-conversation');setThread(saved);setMissionHistory(null);setPlan(null);setClarification(null);setMapContext(null);setPicking(null);setSelected('');setConversation(id);setTab('mission');window.scrollTo({top:0});}
+ function newConversation(){openConversation(uid());}
+ function continueConversation(){setReviewing(false);sessionStorage.removeItem('campus-reviewing-conversation');setThread(t=>t?{...t,closed_at:null}:t);}
  const toastTimer=useRef();
  function tell(s){setToast(s);clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setToast(''),7000);}
- useEffect(()=>{let stop=false,timer;async function load(){try{const d=await json('/api/state');if(!stop){setData(d);setConnected(true);}}catch{if(!stop)setConnected(false);}finally{if(!stop)timer=setTimeout(load,1000);}}load();return()=>{stop=true;clearTimeout(timer);};},[]);
- async function action(fn){setBusy(true);try{await fn();}catch(e){tell(e.message);}finally{setBusy(false);}}
- async function start(task){await action(async()=>{const m=await json('/api/missions',{request_key:uid(),place_id:selected,task,question:task==='inspect'?'현재 보이는 현장 상태를 사진 근거로 설명해 줘.':''});tell(`${m.place_name||place?.name||'목적지'} 임무를 접수했습니다.`);});}
- async function send(e){e.preventDefault();if(!prompt.trim())return;await action(async()=>{const r=await json('/api/requests',{text:prompt,request_key:uid()});setReply(r.reply);setPrompt('');if(r.places?.length)setSelected(r.places[0]);});}
- const place=data?.map.places.find(p=>p.id===selected), active=data?.active, last=active||(data?.history[0]?.id!==dismissed?data?.history[0]:null);
- const canMove=!['starting','localizing','recovering','arming','canceling','cancel_failed'].includes(data?.startup?.phase)&&connected&&data?.mode==='live'&&data?.rover.ready&&data?.rover.map_match&&!active&&!data?.rover.external_goal&&(!data?.startup||(data?.rover.fcu?.armed&&data?.rover.fcu?.mode==='GUIDED'));
- return <div className="shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><Waves size={28}/></div><strong>PKNU<span>CAMPUS ROVER</span></strong></div><div className="side-caption">MISSION CONTROL</div><button className={tab==='mission'?'side-item chosen':'side-item'} onClick={()=>setTab('mission')}><Compass size={20}/>임무 관제</button><button className={tab==='history'?'side-item chosen':'side-item'} onClick={()=>setTab('history')}><History size={20}/>관찰 기록<span className="count">{data?.history.length||0}</span></button><div className="sidebar-bottom"><div className="orbit"><Navigation size={26}/></div><strong>Explore. Observe.</strong><p>캠퍼스의 오늘을<br/>로버의 시선으로.</p><small>부경대학교 캠퍼스 로버 프로젝트</small></div></aside>
- <main><header className="topbar"><div><span className="breadcrumb">캠퍼스 로버 <ChevronRight size={13}/> {tab==='mission'?'임무 관제':'관찰 기록'}</span><h1>{tab==='mission'?'캠퍼스, 한 걸음 더 가까이.':'현장의 순간을 모아봅니다.'}</h1></div><div className="top-status"><span className={'pill '+(connected?'online':'')}><span className="dot"/>{connected?'대시보드 연결됨':'연결 대기'}</span>{accessKey&&<button className="icon-btn" aria-label="제어 링크 복사" title="이 링크를 받은 사람은 로버를 조작할 수 있습니다" onClick={()=>action(async()=>{await navigator.clipboard.writeText((data?.public_url||location.origin)+'/#access='+encodeURIComponent(accessKey));tell('제어 링크를 복사했습니다. 함께 사용할 사람에게 전달하세요.');})}><Link size={19}/></button>}</div></header>
- {!data?<div className="loading"><Waves size={42}/><h2>캠퍼스 지도를 불러오고 있어요</h2><p>전달받은 제어 링크로 접속해 주세요. 계정이나 비밀번호 입력은 필요하지 않습니다.</p></div>:<>
- <div className={'notice '+(data.mode==='preview'?'preview':'')}><Radio size={16}/><span>{data.mode==='preview'?'화면 미리보기 · 실제 차량을 움직이지 않습니다':data.rover.map_match?(canMove?'주행 준비 상태 · 웹에서 목적지를 선택할 수 있습니다':'위치추정 및 주행 준비 상태를 확인하고 있습니다'):'지도 연결 대기 · 실행 중인 navigation과 지도를 대조합니다'}</span><span className="map-label">{data.map.map_id}</span></div>
- {data.startup&&<StartupPanel data={data} busy={busy} connected={connected} action={action} tell={tell}/>}
- {tab==='mission'?<><section className="mission-bar"><div className="mission-intro"><span className="eyebrow">YOUR CAMPUS ASSISTANT</span><h2>어디를 살펴볼까요?</h2><p>이동부터 현장 관찰까지, 한 문장으로 요청하세요.</p></div><form onSubmit={send} className="prompt-box"><div className="prompt-input"><Waves size={22}/><input aria-label="자연어 임무 요청" value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="예: 누리관 입구로 가서 사진을 찍어 줘" maxLength={2000}/><button disabled={busy||!data.ai_enabled||!!active||data.mode!=='live'} title={!data.ai_enabled?'API 키 설정 후 사용 가능합니다':'임무 요청'}><Send size={18}/></button></div><div className="suggestions">{['누리관으로 가 줘','웅비관 입구 사진 찍어 줘','광장중앙 상태를 보여 줘'].map(s=><button type="button" key={s} onClick={()=>setPrompt(s)}>{s}<ArrowUpRight size={12}/></button>)}</div></form></section>
- {reply&&<div className="reply"><Waves size={17}/>{reply}<button onClick={()=>setReply('')} aria-label="응답 닫기"><X size={15}/></button></div>}
- <div className="workspace"><div className="left-column"><MapPanel data={data} selected={selected} onSelect={setSelected} edit={edit} onMapPose={p=>setEdit({...edit,observation_pose:p})}/><div className="section-title"><h2>등록된 목적지 <span>{data.map.places.length}</span></h2><button onClick={()=>setEdit({id:'place_'+Date.now(),name:'새 장소',aliases:[],category:'landmark',observation_pose:data.rover.pose||{x:0,y:0,yaw:0},note:'',source:'operator',approximate:true,tasks:['navigate','photograph','inspect']})}><Plus size={15}/> 장소 등록</button></div><div className="places">{data.map.places.map((p,i)=><button key={p.id} className={'place-card '+(selected===p.id?'active':'')} onClick={()=>setSelected(p.id)}><span className="place-number">0{i+1}</span><div><strong>{p.name}</strong><small>{p.approximate?'지도에서 지정한 관찰 지점':'실차에서 저장한 관찰 지점'}</small></div><ArrowUpRight size={19}/></button>)}</div></div>
- <aside className="right-column"><section className="card destination"><div className="card-head"><span className="eyebrow">DESTINATION</span><MapPin size={18}/></div><h2>{place?.name||'목적지를 선택하세요'}</h2><p>단순 이동은 자연스러운 도착 방향으로,<br/>촬영·관찰은 저장된 방향을 바라봅니다.</p>{place&&<><div className="coordinates"><span>X <b>{place.observation_pose.x.toFixed(2)}</b></span><span>Y <b>{place.observation_pose.y.toFixed(2)}</b></span><span>방향 <b>{Math.round(place.observation_pose.yaw*180/Math.PI)}°</b></span></div><button className="primary full" disabled={!canMove||busy} onClick={()=>start('navigate')}><Navigation size={17}/>이곳으로 이동<ArrowUpRight size={17}/></button><div className="two-buttons"><button disabled={!canMove||busy} onClick={()=>start('photograph')}><Camera size={16}/>이동 후 촬영</button><button disabled={!canMove||busy||!data.ai_enabled} onClick={()=>start('inspect')}><Eye size={16}/>현장 분석</button></div><button className="text-btn" disabled={!!active} onClick={()=>setEdit(structuredClone(place))}><Settings2 size={14}/>좌표·관찰 방향 수정</button></>}</section>
- <section className="card camera-card"><div className="card-head"><h3><Camera size={17}/> 로버의 시선</h3><span className="live-label">{data.rover.camera_age<3&&data.rover.camera_age!=null?'LIVE':'대기'}</span></div><ProtectedImage url="/api/camera.jpg" refresh={1500} alt="카메라 연결 대기"/><div className="camera-caption">저대역폭 미리보기 · 관찰 사진은 별도 저장</div></section></aside></div>
- <section className="card activity"><div className="card-head"><h3><Compass size={18}/> {active?'임무 진행 상황':last?'지난 임무 결과 · 종료됨':'새로운 임무를 기다리고 있어요'}</h3><div className="mission-controls">{!active?last&&<button className="secondary" onClick={()=>{setDismissed(last.id);setTab('mission');document.querySelector('.destination')?.scrollIntoView({behavior:'smooth',block:'center'});tell(canMove?'목적지를 선택하면 새 임무를 시작할 수 있습니다.':'이전 임무는 종료됐습니다. 상단에서 주행 준비 상태를 확인해 주세요.');}}><Plus size={15}/>새 목적지 선택</button>:<>{active?.state==='paused'?<button className="secondary" disabled={busy||!data.rover.ready||!data.rover.map_match||!data.rover.pose||!!data.rover.external_goal||(!!data.startup&&(!data.rover.fcu?.connected||!data.rover.fcu?.armed||data.rover.fcu?.mode!=='GUIDED'))} onClick={()=>action(async()=>tell((await json('/api/resume',{})).message))}><Play size={15}/>임무 재개</button>:<button className="secondary" disabled={busy||!active||!['planning','navigating'].includes(active.state)} onClick={()=>action(async()=>tell((await json('/api/pause',{})).message))}><Pause size={15}/>{active?.state==='pausing'?'정지 확인 중':'일시정지'}</button>}<button className="cancel" disabled={!active||busy||active.state==='canceling'} onClick={()=>action(async()=>tell((await json('/api/cancel',{})).message))}><Square size={15}/>임무 취소</button></>}</div></div>{last?<><div className="mission-state"><span className={'state-tag '+last.state}>{stateNames[last.state]||last.state}</span><strong>{last.place_name||'목적지 선택 중'}</strong><span>{last.message}</span></div>{active&&<div className="timeline">{['planning','navigating','capturing','analyzing','succeeded'].filter(s=>!(last.task==='navigate'&&['capturing','analyzing'].includes(s))&&!(last.task==='photograph'&&s==='analyzing')).map(s=><div key={s} className={last.events.some(e=>e.state===s)||last.state===s?'done':''}><i>{last.state===s?<span className="dot"/>:<Check size={12}/>}</i>{stateNames[s]}</div>)}</div>}{!active&&<p className="muted">종료된 임무 기록입니다. 다시 취소할 필요 없이 새 목적지를 선택하세요. 기록은 관찰 기록 탭에 보관됩니다.</p>}{last.cancel_unconfirmed&&<p className="warning">Nav2 취소 완료를 확인하지 못했습니다. 차량 상태를 직접 확인하세요.</p>}<Result mission={last}/></>:<p className="muted">지도에서 장소를 선택하거나 자연어로 요청해 보세요. {data.ai_enabled?'AI 연결 설정 완료.':'API 키 없이도 장소 버튼으로 이동·촬영할 수 있습니다.'}</p>}</section></>:<section className="history-list">{data.history.length?data.history.map(m=><article className="card history-card" key={m.id}><div className="card-head"><h2>{m.place_name||'임무 기록'}</h2><span className={'state-tag '+m.state}>{stateNames[m.state]}</span></div><p>{new Date(m.created_at*1000).toLocaleString('ko-KR')} · {m.map_id}</p><p>{m.message}</p><Result mission={m}/></article>):<div className="card empty-history"><History size={40}/><h2>아직 관찰 기록이 없어요</h2><p>실행한 임무와 현장 사진이 여기에 남습니다.</p></div>}</section>}
- <footer><span><Waves size={14}/> PKNU CAMPUS ROVER</span><span>{data.mode==='live'?'실차 연결 모드':'미리보기 모드'} · {data.ai_enabled?'AI 설정됨':'AI 키 미설정'} · 도착 후 다음 요청 대기</span></footer>
+ useEffect(()=>{
+  const changed=()=>{
+   setVisible(!document.hidden);
+   if(document.hidden){stateSequence.current++;setConnected(false);setChatCurrent(false);}
+  };
+  document.addEventListener('visibilitychange',changed);return()=>document.removeEventListener('visibilitychange',changed);
+ },[]);
+ async function refresh(){
+  if(document.hidden)return;
+  const sequence=++stateSequence.current;
+  const cachedMap=previousMap.current, key=displayGeometryKey(cachedMap);
+  try{
+   const query='/api/state?include_history=false'+(key?'&known_display='+encodeURIComponent(key):'');
+   const snapshot=await (await api(query,{signal:AbortSignal.timeout(3500),cache:'no-store'})).json();
+   if(sequence===stateSequence.current){
+    snapshot.map=restoreDisplayGeometry(snapshot.map,cachedMap);previousMap.current=snapshot.map;
+    setData({...snapshot,received_at:Date.now()});setConnected(true);setConnectionError('');
+   }
+  }catch(error){
+   if(sequence===stateSequence.current){previousMap.current=null;setConnected(false);setConnectionError(error.message);}
+  }
+ }
+ useEffect(()=>{
+  if(!visible)return;
+  let stopped=false,timer;
+  async function poll(){await refresh();if(!stopped)timer=setTimeout(poll,1000);}
+  poll();return()=>{stopped=true;stateSequence.current++;clearTimeout(timer);};
+ },[visible]);
+ useEffect(()=>{if(data&&!data.map.places.some(p=>p.id===selected))setSelected('');},[data?.map.places,selected]);
+ async function action(fn){
+  if(actionInFlight.current)return;
+  actionInFlight.current=true;setBusy(true);
+  try{await fn();}catch(e){tell(e.message);}
+  finally{
+   setChatCurrent(false);setRevision(v=>v+1);
+   await refresh();actionInFlight.current=false;setBusy(false);
+  }
+ }
+ async function start(task){await action(async()=>{await json('/api/missions',{conversation_id:conversation,request_key:uid(),place_id:selected,task,question:task==='inspect'?'현재 보이는 현장 상태를 사진 근거로 설명해 줘.':''});continueConversation();tell(`${place?.name||'목적지'} 요청을 보냈어요.`);});}
+ const place=data?.map.places.find(p=>p.id===selected), active=data?.active;
+ const placesLocked=busy||!connected||!!active||!!data?.chat?.busy;
+ const selectionLocked=placesLocked||data?.offline_gpu_busy||!chatCurrent||!!data?.edge?.busy||!!data?.rover?.external_goal;
+ const editFingerprint=useRef(null);
+ function editOnMap(place){
+  editFingerprint.current=data.map.fingerprint;
+  setPicking(null);setEdit(place);
+ }
+ function deleteOnMap(place){
+  editFingerprint.current=data.map.fingerprint;
+  setDeleting(place);
+ }
+ useLayoutEffect(()=>{
+  setEdit(null);setDeleting(null);setSelected('');setPicking(null);
+ },[data?.map.fingerprint]);
+ const canMove=connected&&!data?.offline_gpu_busy&&data?.mode==='live'&&!data?.rover.external_goal&&!active&&!data?.chat?.busy&&!data?.edge?.busy&&!['starting','localizing','recovering','arming','canceling','cancel_failed'].includes(data?.startup?.phase);
+ return <div className="shell"><aside className="sidebar"><div className="brand"><div className="brand-mark"><img src={roverMascot} alt="로버를 타고 길을 안내하는 백경이"/></div><div className="brand-type"><strong>PKNU</strong><span className="brand-name">백경누비</span><span className="brand-subtitle">CAMPUS ROVER</span></div></div><div className="side-caption">CAMPUS ASSISTANT</div><button className={tab==='mission'?'side-item chosen':'side-item'} onClick={()=>setTab('mission')}><Compass size={20}/>임무 관제</button><button className={tab==='history'?'side-item chosen':'side-item'} onClick={()=>setTab('history')}><History size={20}/>대화 기록</button><div className="sidebar-bottom"><div className="orbit"><Navigation size={26}/></div><strong>Explore. Observe.</strong><p>백경이와 함께 누비는<br/>부경대학교의 오늘.</p><small>PKNU · 백경누비</small></div></aside>
+ <main><header className="topbar">
+  <div className="hero-copy"><span className="hero-kicker"><Waves size={16}/> PUKYONG NATIONAL UNIVERSITY</span><h1>{tab==='mission'?'백경누비':'백경이와 나눈 대화'}</h1><p>{tab==='mission'?'백경이와 로버가 함께 누비는 부경대학교.':'지난 이야기를 다시 열고 이어가 보세요.'}<span>{tab==='mission'?'자율주행으로 찾아가고, 새로운 시선으로 탐사해요.':'새로운 이야기는 대화창의 새 대화 버튼으로 시작해요.'}</span></p></div>
+  <div className="hero-journey" aria-hidden="true"><div className="journey-line"><span><MapPin size={17}/></span><i/><span><Navigation size={20}/></span><i/><span><Waves size={19}/></span></div><span className="journey-caption">EXPLORE OUR CAMPUS</span></div>
+ </header>
+ <WebUpdateNotice/>
+ {!data?<div className="loading"><Waves size={42}/><h2>{connectionError?'서비스 연결을 확인해 주세요':'캠퍼스 지도를 불러오고 있어요'}</h2>{connectionError&&<p role="alert">{connectionError}</p>}</div>:<>
+ <div className={'notice '+(!connected?'offline':data.mode==='preview'?'preview':'')} role="status"><Radio size={16}/><span>{serviceNotice(data,connected)}</span></div>
+ {tab==='mission'&&data.startup&&<StartupPanel data={data} conversation={conversation} busy={busy} connected={connected} action={action} tell={tell}/>}
+ {tab==='mission'?<><ChatPanel onMapContext={setMapContext} onChooseTarget={chooseTarget} conversation={conversation} thread={thread} reviewing={reviewing} onContinue={continueConversation} onThread={setThread} onMissions={setMissionHistory} onNew={newConversation} chatCurrent={chatCurrent} onFresh={setChatCurrent} revision={revision} visible={visible} onClarification={setClarification} onPlan={setPlan} key={data.map.fingerprint+conversation} data={data} connected={connected} busy={busy} action={action} tell={tell}/>
+ <div className="workspace"><div className="left-column"><MapPanel connected={connected} selectionTools={picking&&<MapSelectionPanel selection={picking} onChange={patch=>setPicking(current=>current?{...current,...patch}:null)} onSubmit={submitTarget} onCancel={()=>setPicking(null)} disabled={selectionLocked}/>} picking={picking} onPick={patch=>setPicking(current=>current?{...current,...patch}:null)} clarification={chatCurrent?clarification:null} locked={selectionLocked} editLocked={placesLocked} onConfirm={o=>action(()=>submitLocationChoice(clarification.conversation_id,clarification.id,o))} plan={chatCurrent?plan:null} data={data} selected={selected} edit={edit} onMapPose={p=>setEdit({...edit,observation_pose:p,approximate:true,source:'operator'})}/>{!picking&&chatCurrent&&mapContext?.map_fingerprint===data.map.fingerprint&&<div className="map-target-offer"><button className="secondary" disabled={selectionLocked} onClick={chooseTarget}><MapPin size={15}/>지도에서 대상 표시</button><span>지점이나 탐색할 구간을 표시해 주세요.</span></div>}<div className="section-title"><h2>캠퍼스 목적지 <span>{data.map.places.length}</span></h2><button disabled={placesLocked} onClick={()=>editOnMap({id:'place_'+Date.now(),name:'',aliases:[],category:'landmark',observation_pose:null,note:'',source:'operator',approximate:true,tasks:['navigate','photograph','inspect']})}><Plus size={15}/> 장소 등록</button></div><div className="places">{data.map.places.map((p,i)=><article key={p.id} className={'place-card '+(selected===p.id?'active':'')}>
+  <button className="place-select" aria-pressed={selected===p.id} onClick={()=>setSelected(v=>v===p.id?'':p.id)}><span className="place-number">{String(i+1).padStart(2,'0')}</span><div><strong>{p.name}</strong><small>{p.note||'캠퍼스 관찰 지점'}</small></div><ArrowUpRight size={17}/></button>
+  <div className="place-actions"><button disabled={placesLocked} aria-label={p.name+' 수정'} onClick={()=>{setSelected(p.id);editOnMap(structuredClone(p));}}><Pencil size={13}/>수정</button><button disabled={placesLocked} aria-label={p.name+' 삭제'} onClick={()=>deleteOnMap(p)}><Trash2 size={13}/>삭제</button></div>
+ </article>)}{!data.map.places.length&&<p className="places-empty">아직 목적지가 없습니다. 장소를 등록해 첫 목적지를 만들어 보세요.</p>}</div></div>
+ <aside className="right-column"><section className="card destination"><div className="card-head"><span className="eyebrow">DESTINATION</span><MapPin size={18}/></div><h2>{place?.name||'목적지를 선택하세요'}</h2><p>{place?'저장된 장소의 위치와 방향이에요. 주행할 지점은 요청 후 지도에서 확인해 주세요.':'지도 아래의 등록 장소를 선택해 주세요.'}</p>{place&&<><div className="coordinates"><span>X <b>{place.observation_pose.x.toFixed(2)}</b></span><span>Y <b>{place.observation_pose.y.toFixed(2)}</b></span><span>방향 <b>{Math.round(place.observation_pose.yaw*180/Math.PI)}°</b></span></div><button className="primary full" disabled={!canMove||busy||!place.tasks.includes('navigate')} onClick={()=>start('navigate')}><Navigation size={17}/>이곳으로 이동<ArrowUpRight size={17}/></button><div className="two-buttons"><button disabled={!canMove||busy||!place.tasks.includes('photograph')} onClick={()=>start('photograph')}><Camera size={16}/>이동 후 촬영</button><button disabled={!canMove||busy||!data.ai_enabled||!place.tasks.includes('inspect')} onClick={()=>start('inspect')}><Eye size={16}/>현장 분석</button></div><button className="text-btn" disabled={placesLocked} onClick={()=>editOnMap(structuredClone(place))}><Settings2 size={14}/>장소 정보·관찰 방향 수정</button></>}</section>
+ <CameraPanel rover={data.rover} connected={connected}/></aside></div>
+ <ConversationMissions chatCurrent={chatCurrent} history={missionHistory?.conversation===conversation?missionHistory.items:null} data={data} busy={busy} connected={connected} action={action} tell={tell}/>
+ </>:<ConversationHistory api={json} onOpen={openConversation}/>}
+ <footer><span><Waves size={14}/> PKNU · 백경누비</span><span>{data.mode==='live'?'실차 연결 모드':'미리보기 모드'} · {data.ai_enabled?(data.ai_provider==='ollama'?'Jetson 로컬 AI':'클라우드 AI'):'AI 미설정'} · 대화·임무 관제</span></footer>
  </>}
  </main>
- {edit&&<div className="edit-panel"><div className="card-head"><h3><Settings2 size={18}/> 관찰 자세 등록</h3><button aria-label="편집 닫기" onClick={()=>setEdit(null)}><X size={20}/></button></div><p>지도에서 위치를 누르고 원하는 방향으로 드래그하세요. 지도는 계속 조작할 수 있습니다.</p><label>장소 이름<input value={edit.name} onChange={e=>setEdit({...edit,name:e.target.value})}/></label><label>분류<select value={edit.category} onChange={e=>setEdit({...edit,category:e.target.value})}>{['landmark','building_entrance','cafe','parking','smoking_area','trash_bin'].map(x=><option key={x}>{x}</option>)}</select></label><div className="edit-coords">{['x','y','yaw'].map(k=><label key={k}>{k==='yaw'?'방향 (°)':k.toUpperCase()+' (m)'}<input type="number" step="0.01" value={Number((edit.observation_pose[k]*(k==='yaw'?180/Math.PI:1)).toFixed(3))} onChange={e=>setEdit({...edit,observation_pose:{...edit.observation_pose,[k]:Number(e.target.value)*(k==='yaw'?Math.PI/180:1)}})}/></label>)}</div><button className="secondary full" onClick={()=>action(async()=>{const p=await json('/api/current-pose');setEdit({...edit,observation_pose:p,approximate:false,source:'live_tf'});})}><LocateFixed size={16}/>현재 로버 자세 가져오기</button><button className="primary full" disabled={busy||!!active} onClick={()=>action(async()=>{await json('/api/places',edit);setSelected(edit.id);setEdit(null);tell('현재 지도에 장소를 저장했습니다.');})}><Check size={16}/>이 지도에 저장</button></div>}
+ {edit&&<PlaceEditor key={edit.id} edit={edit} setEdit={setEdit} existing={data?.map.places.some(p=>p.id===edit.id)} disabled={placesLocked} busy={busy} poseAvailable={!!currentVehiclePose(data,connected)}
+  onPose={()=>action(async()=>{const p=await json('/api/current-pose');setEdit(current=>current?.id===edit.id?{...current,observation_pose:p,approximate:false,source:'live_tf'}:current);})}
+  onSave={value=>action(async()=>{const fingerprint=editFingerprint.current;await json('/api/places?map_fingerprint='+encodeURIComponent(fingerprint),value);setSelected(value.id);setEdit(null);tell('장소를 저장했습니다.');await refresh();})}/>}
+ {deleting&&<DeletePlaceDialog place={deleting} busy={busy} disabled={placesLocked} onClose={()=>setDeleting(null)} onDelete={()=>action(async()=>{await api('/api/places/'+encodeURIComponent(deleting.id)+'?map_fingerprint='+encodeURIComponent(editFingerprint.current),{method:'DELETE'});if(edit?.id===deleting.id)setEdit(null);setDeleting(null);tell('목적지 목록에서 삭제했습니다.');await refresh();})}/>}
+
  {toast&&<div role="status" className="toast"><AlertCircle size={18}/>{toast}<button onClick={()=>setToast('')}><X size={16}/></button></div>}
  </div>;
 }
 
-function Result({mission}){return <>{mission.photos?.length>0&&<div className="photos">{mission.photos.map(p=><figure key={p.file}><ProtectedImage url={'/api/photos/'+p.file} alt="저장된 관찰 사진"/><figcaption>{clock(p.stamp)} 촬영 <button onClick={async()=>{const r=await api('/api/photos/'+p.file);const u=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=u;a.download=p.file;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000);}}><Download size={14}/>저장</button></figcaption></figure>)}</div>}{mission.result&&<div className="result"><span className="eyebrow">OBSERVATION REPORT · {mission.result.verdict==='uncertain'?'판단 불확실':'관찰 근거 있음'}</span><p>{mission.result.summary}</p><ul>{mission.result.evidence.map((e,i)=><li key={i}>{e}</li>)}</ul>{mission.result.limitations.length>0&&<small>관찰 한계: {mission.result.limitations.join(' · ')}</small>}</div>}</>;}
 createRoot(document.getElementById('root')).render(<App/>);
