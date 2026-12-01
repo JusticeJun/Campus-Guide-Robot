@@ -6,7 +6,10 @@ collision_monitor:
     cmd_vel_out_topic: /cmd_vel_vehicle
     transform_tolerance: 0.3
     source_timeout: 2.0
-    base_shift_correction: true
+    # Direct laser -> body transform: delayed VO must not make fresh laser
+    # returns disappear while looking up odom -> body at wall-clock "now".
+    # At low speed use the padded footprint and retain scan freshness checks.
+    base_shift_correction: false
     # Keep explicit zero commands during an obstacle wait while Nav2 is active.
     stop_pub_timeout: 1000000000.0
     polygons: [FootprintApproach]
@@ -25,5 +28,5 @@ collision_monitor:
     observation_sources: [front_scan]
     front_scan:
       type: scan
-      topic: /scan_front
+      topic: /scan_front_safety
       enabled: true

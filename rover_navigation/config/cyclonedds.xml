@@ -4,5 +4,11 @@
       <ParticipantIndex>auto</ParticipantIndex>
       <MaxAutoParticipantIndex>100</MaxAutoParticipantIndex>
     </Discovery>
+    <Internal>
+      <!-- RGB/aligned-depth packets need burst capacity, not a longer image queue.
+           Keep startup usable on other hosts; tools/setup-dds-buffers.sh checks
+           and installs the matching Linux receive-buffer limit. -->
+      <SocketReceiveBufferSize max="8MiB"/>
+    </Internal>
   </Domain>
 </CycloneDDS>

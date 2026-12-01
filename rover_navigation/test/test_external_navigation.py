@@ -5,16 +5,18 @@ import time
 from types import SimpleNamespace
 
 from mavros.mavlink import convert_to_bytes
-from mavros_msgs.msg import State
+from geometry_msgs.msg import Twist, TwistStamped
+from mavros_msgs.msg import EstimatorStatus, State
 from nav_msgs.msg import Odometry
 import numpy as np
 from pymavlink.dialects.v20 import ardupilotmega as dialect
 import pytest
 from rclpy.time import Time
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Header, UInt8
 from std_srvs.srv import Trigger
 
 from rover_navigation.external_navigation import (
+    DriveState,
     StreamHealth,
     convert_odometry,
     mavlink_packet,
@@ -56,6 +58,41 @@ def test_local_axes_and_lever_arm_are_not_north_alignment():
     # Rotation-induced covariance and correlations survive the frame conversion.
     assert e.pose_covariance[6] >= 0.02
     assert any(abs(e.pose_covariance[i]) > 0 for i in (3, 4, 5, 8, 9, 10))
+
+
+def test_integrated_pose_uncertainty_is_forwarded_not_clipped_or_treated_as_loss():
+    msg = odometry()
+    msg.pose.covariance[0] = msg.pose.covariance[7] = 2.0
+    msg.pose.covariance[35] = .2
+    with pytest.raises(ValueError, match='covariance'):
+        convert_odometry(msg, [0., 0., 0.])
+    estimate = convert_odometry(msg, [0., 0., 0.], integrated_pose=True)
+    assert estimate.pose_covariance[0] == pytest.approx(2.01)
+    assert estimate.pose_covariance[-1] == pytest.approx(.2025)
+    msg.twist.covariance[0] = 2.
+    with pytest.raises(ValueError, match='covariance'):
+        convert_odometry(msg, [0., 0., 0.], integrated_pose=True)
+    msg.twist.covariance[0] = .01
+    msg.pose.covariance[0] = 9999.
+    with pytest.raises(ValueError, match='covariance'):
+        convert_odometry(msg, [0., 0., 0.], integrated_pose=True)
+
+
+def test_integrated_tracking_checks_motion_quality_not_elapsed_pose_variance(strict_runtime):
+    guard, _, _, _, _ = strict_runtime
+    guard.integrated_pose = True
+    msg = odometry()
+    msg.pose.covariance[0] = msg.pose.covariance[7] = 2.
+    msg.pose.covariance[35] = .2
+    assert guard.odometry_reason(msg) == ''
+    msg.twist.covariance[0] = .3
+    assert guard.odometry_reason(msg) == 'invalid_odometry_twist'
+    msg.twist.covariance[0] = .01
+    msg.pose.covariance[0] = 9999.
+    assert guard.odometry_reason(msg) == 'invalid_odom_pose_or_covariance'
+    msg.pose.covariance[0] = .01
+    msg.pose.pose.orientation.w = 0.
+    assert guard.odometry_reason(msg) == 'invalid_odom_pose_or_covariance'
 
 
 def test_roll_and_pitch_are_preserved_and_body_velocity_not_world_rotated():
@@ -219,6 +256,73 @@ def test_bridge_requires_disarmed_start_but_not_repeated_administrative_rpc():
     assert not bridge.transport_ok(26.0)
 
 
+def feedback_bridge(vx=0.0, vy=0.0):
+    """Exercise readiness directly without creating a ROS node or transport."""
+    bridge = object.__new__(ExternalNavigation)
+    bridge.velocity = TwistStamped()
+    bridge.velocity.header.stamp = Time(seconds=10.).to_msg()
+    bridge.velocity.header.frame_id = 'base_link'
+    bridge.velocity.twist.linear.x, bridge.velocity.twist.linear.y = vx, vy
+    bridge.velocity_at = bridge.estimator_at = 10.
+    bridge.estimator = EstimatorStatus(attitude_status_flag=True,
+                                      velocity_horiz_status_flag=True,
+                                      pos_horiz_rel_status_flag=True)
+    bridge.health = SimpleNamespace(last=SimpleNamespace(velocity=np.zeros(3)))
+    bridge.get_clock = lambda: SimpleNamespace(now=lambda: Time(seconds=10.))
+    bridge.speed_error = 123.
+    return bridge
+
+
+@pytest.mark.parametrize('vx,vy', [(-7.582, -4.156), (-98.085, -38.607), (1.1, 1.1)])
+def test_fcu_feedback_rejects_impossible_speed_even_when_estimator_flags_are_healthy(vx, vy):
+    bridge = feedback_bridge(vx, vy)
+    assert bridge.feedback_reason(10.) == 'FCU velocity exceeds low-speed rover envelope'
+    assert bridge.speed_error == pytest.approx(math.hypot(vx, vy))
+
+
+def test_fcu_feedback_tolerates_normal_latency_and_gear_change_disagreement():
+    bridge = feedback_bridge(.5, .1)
+    bridge.health.last.velocity[0] = -.4
+    # The comparison remains diagnostic within the existing physical envelope.
+    assert bridge.feedback_reason(10.) == ''
+    assert bridge.speed_error == pytest.approx(math.hypot(.9, .1))
+    bridge.velocity.twist.linear.x, bridge.velocity.twist.linear.y = 1.5, 0.
+    assert bridge.feedback_reason(10.) == ''
+
+
+def test_fcu_feedback_reports_current_difference_while_estimator_flags_are_unhealthy():
+    bridge = feedback_bridge(.6, -.2)
+    bridge.estimator.velocity_horiz_status_flag = False
+    assert bridge.feedback_reason(10.) == 'FCU EKF not ready (check origin and ExternalNav fusion)'
+    assert bridge.speed_error == pytest.approx(math.hypot(.6, .2))
+    bridge.velocity.twist.linear.x = .3
+    bridge.feedback_reason(10.)
+    assert bridge.speed_error == pytest.approx(math.hypot(.3, .2))
+    bridge.estimator_at = 8.
+    assert bridge.feedback_reason(10.) == 'FCU EKF not ready (check origin and ExternalNav fusion)'
+    bridge.estimator.velocity_horiz_status_flag = True
+    bridge.estimator_at = 5.
+    assert bridge.feedback_reason(10.) == ''
+    bridge.estimator_at = 4.999
+    assert bridge.feedback_reason(10.) == 'waiting for fresh FCU estimator status'
+    assert bridge.speed_error == pytest.approx(math.hypot(.3, .2))
+
+
+@pytest.mark.parametrize('fault', ['reception', 'stamp', 'frame', 'nonfinite'])
+def test_fcu_feedback_does_not_present_a_stale_or_invalid_speed_comparison(fault):
+    bridge = feedback_bridge(.5)
+    if fault == 'reception':
+        bridge.velocity_at = 8.
+    elif fault == 'stamp':
+        bridge.velocity.header.stamp = Time(seconds=8.).to_msg()
+    elif fault == 'frame':
+        bridge.velocity.header.frame_id = 'map'
+    else:
+        bridge.velocity.twist.linear.x = float('nan')
+    assert bridge.feedback_reason(10.)
+    assert bridge.speed_error is None
+
+
 def test_externalnav_adapter_loss_blocks_and_requests_hold(hold_adapter):
     node, now, calls, outputs = hold_adapter
     node.require_externalnav = True
@@ -226,7 +330,13 @@ def test_externalnav_adapter_loss_blocks_and_requests_hold(hold_adapter):
     node.fcu_state = State(connected=True, armed=True, mode='GUIDED')
     node.fcu_state_time = now[0]
     node.last_command, node.last_command_time_ns = (0.35, 0.1), int(now[0] * 1e9)
-    node.publish_command()
+    # Exercise heartbeat loss during established motion. The real adapter now
+    # ramps departure at 0.12 m/s²; one tick cannot jump directly to 0.35 m/s.
+    for _ in range(31):
+        now[0] += .1
+        node.externalnav_at = node.fcu_state_time = now[0]
+        node.last_command_time_ns = int(now[0] * 1e9)
+        node.publish_command()
     assert outputs[-1].velocity.x == 0.35
     # Brief heartbeat delivery jitter must preserve fresh upstream commands.
     for gap in (0.6, 1.1):
@@ -250,7 +360,7 @@ def test_guard_requires_independent_externalnav_heartbeat(runtime):
     guard.require_externalnav = True
     guard.externalnav_ready, guard.externalnav_at = False, 0.0
     assert guard.runtime_health_reason() == 'external_navigation_not_ready'
-    guard.externalnav_callback(Bool(data=True))
+    guard.externalnav_callback(UInt8(data=DriveState.READY))
     assert guard.runtime_health_reason() != 'external_navigation_not_ready'
     guard.externalnav_at -= 1.7
     assert guard.runtime_health_reason() != 'external_navigation_not_ready'
@@ -296,12 +406,12 @@ def test_externalnav_drive_refuses_preview_only(tmp_path):
 def test_externalnav_stop_can_be_acknowledged_without_reloading_map(strict_runtime):
     guard, update, _, readiness, commands = strict_runtime
     guard.require_externalnav = True
-    guard.externalnav_callback(Bool(data=False))
+    guard.externalnav_callback(UInt8(data=DriveState.UNAVAILABLE))
     guard.tick()
     assert guard.tracking_stop_latched and commands[-1] == 0.0
     assert not guard.acknowledge_tracking_stop(None, Trigger.Response()).success
     guard.active_goals = set()
-    guard.externalnav_callback(Bool(data=True))
+    guard.externalnav_callback(UInt8(data=DriveState.READY))
     update(14.0)
     guard.tick()
     update(17.1)
@@ -317,7 +427,7 @@ def test_externalnav_wait_without_goal_does_not_permanently_latch(strict_runtime
     guard, _, _, _, commands = strict_runtime
     guard.require_externalnav = True
     guard.active_goals = set()
-    guard.externalnav_callback(Bool(data=False))
+    guard.externalnav_callback(UInt8(data=DriveState.UNAVAILABLE))
     guard.tick()
     assert not guard.latched and commands[-1] == 0.0
 
@@ -329,7 +439,7 @@ def test_guard_preserves_active_goal_during_bounded_externalnav_gap(strict_runti
         SimpleNamespace(value=2.0) if key == 'odometry_timeout_s' else original_parameter(key)
     )
     guard.require_externalnav = True
-    guard.externalnav_callback(Bool(data=True))
+    guard.externalnav_callback(UInt8(data=DriveState.READY))
     # The established bridge can remain healthy while FCU estimation continues
     # through a 1.7 s measurement gap. Keep the live command and same goal.
     guard.externalnav_at -= 1.7  # The independent ready heartbeat can also lag.
@@ -340,7 +450,7 @@ def test_guard_preserves_active_goal_during_bounded_externalnav_gap(strict_runti
     guard.tick()
     assert readiness[-1] and commands[-1] == 0.4
     assert not guard.latched and guard.active_goals == goal
-    guard.externalnav_callback(Bool(data=False))
+    guard.externalnav_callback(UInt8(data=DriveState.UNAVAILABLE))
     guard.tick()
     assert not readiness[-1] and commands[-1] == 0.0 and guard.tracking_stop_latched
 
@@ -394,8 +504,9 @@ def test_only_disarmed_transient_faults_can_automatically_recover(monkeypatch, c
     node.state = State(connected=True, armed=condition == 'armed')
     node.state_at = 0.0 if condition == 'stale' else 10.0
     node.fault = 'previous motion failure' if condition == 'previous_armed_fault' else ''
+    node.deferred = []
     node.health = SimpleNamespace(reject=lambda _: None)
-    node.ready_pub = SimpleNamespace(publish=lambda _: None)
+    node.drive_state_pub = node.ready_pub = SimpleNamespace(publish=lambda _: None)
     reason = 'odometry position discontinuity' if condition == 'coordinates' else 'stale odometry'
     node.fail(reason)
     assert node.fault
@@ -412,6 +523,7 @@ def test_coordinate_reinitialization_requires_disarmed_stable_input_and_new_epoc
     node.state_at = time.monotonic() if blocked != 'stale' else 0
     node.params_ok = blocked != 'params'
     node.reset_counter = 25
+    node.deferred = ['old']
     node.pending_odom = {1: 'old'}
     node.pending_info = {1: 'old'}
     rejected = []
@@ -421,6 +533,7 @@ def test_coordinate_reinitialization_requires_disarmed_stable_input_and_new_epoc
                                       [.2 if blocked == 'moving' else 0., 0., 0.]),
                                       angular=np.zeros(3)),
                                   reject=rejected.append)
+    node.drive_state_pub = SimpleNamespace(publish=lambda _: None)
     node.ready_pub = SimpleNamespace(publish=lambda x: published.append(x.data))
     with (tmp_path/'reset').open('w+') as lease:
         lease.write('25')
@@ -433,5 +546,153 @@ def test_coordinate_reinitialization_requires_disarmed_stable_input_and_new_epoc
         else:
             assert not node.fault and not node.coordinate_fault and node.reset_counter == 26
             assert (tmp_path/'reset').read_text() == '26'
-            assert not node.pending_odom and not node.pending_info and rejected and published == [
+            assert not node.deferred and not node.pending_odom and not node.pending_info and rejected and published == [
                 False]
+
+
+def test_future_camera_pair_waits_for_its_original_stamp(monkeypatch):
+    from collections import deque
+    from rtabmap_msgs.msg import OdomInfo
+
+    node = object.__new__(ExternalNavigation)
+    clock = [10.]
+    node.get_clock = lambda: SimpleNamespace(now=lambda: Time(seconds=clock[0]))
+    monkeypatch.setattr('rover_navigation.external_navigation_node.time.monotonic', lambda: clock[0])
+    node.health = StreamHealth(max_gap_s=.6, max_sample_age_s=.6)
+    node.pending_odom, node.pending_info = {}, {}
+    node.deferred = deque()
+    node.offset = [0., 0., 0.]
+    node.sent, node.fault = True, ''
+    node.future_samples_dropped = node.stale_samples_dropped = 0
+    packets = []
+    node.publish_estimate = lambda estimate, stamp, now: packets.append((estimate.stamp, now))
+
+    def pair(stamp):
+        msg = odometry(stamp)
+        info = OdomInfo()
+        info.header.stamp = msg.header.stamp
+        node.on_odom(msg)
+        node.on_info(info)
+
+    pair(10.)
+    pair(10.118)  # Advance observed in the Nuri field log.
+    assert len(packets) == 1 and node.health.last.stamp == 10.
+    clock[0] = 10.12
+    node.release_due()
+    node.release_due()
+    assert len(packets) == 2 and packets[-1][0] == pytest.approx(10.118)
+    assert packets[-1][0] <= packets[-1][1] and node.health.samples[-1] == 10.
+    for _ in range(7):
+        clock[0] += .1
+        pair(clock[0] + .9)
+    assert node.future_samples_dropped == 7 and len(packets) == 2
+    assert not node.health.fresh(clock[0])
+
+
+@pytest.mark.parametrize('stream', ['estimator', 'velocity', 'delayed_stamp'])
+@pytest.mark.parametrize('end', ['recovered', 'expired', 'speed_fault', 'ekf_fault', 'alternating'])
+def test_late_feedback_preserves_goal_only_during_bounded_pause(
+        stream, end, strict_runtime, hold_adapter):
+    guard, update, _, readiness, commands = strict_runtime
+    adapter, clock, calls, outputs = hold_adapter
+    guard.require_externalnav = adapter.require_externalnav = True
+    adapter.fcu_state = State(connected=True, armed=True, mode='GUIDED')
+    adapter.fcu_state_time = clock[0]
+    bridge = feedback_bridge()
+    bridge.get_clock = lambda: SimpleNamespace(now=lambda: Time(seconds=clock[0]))
+    bridge.sent = bridge.transmit = bridge.operational = True
+    bridge.fault = ''
+    bridge.feedback_pause_deadline = None
+    bridge.state = bridge.interval_future = None
+    bridge.release_due = lambda: None
+    bridge.audit_parameters = lambda now: None
+    bridge.transport_ok = bridge.health.fresh = bridge.drive_input_ready = lambda now: True
+    bridge.health.rate = lambda: 6.
+    bridge.feedback_since = bridge.last_packet_at = clock[0]
+    bridge.packets_sent = bridge.stale_samples_dropped = bridge.future_samples_dropped = 0
+    bridge.coordinate_fault = bridge.auto_recoverable = False
+    bridge.reset_counter = 1
+    bridge.last_status = ''
+    bridge.get_logger = lambda: SimpleNamespace(info=lambda _: None)
+    bridge.status_pub = bridge.ready_pub = SimpleNamespace(publish=lambda _: None)
+    states = []
+
+    def deliver(msg):
+        states.append(msg.data)
+        guard.externalnav_callback(msg)
+        adapter.externalnav_callback(msg)
+
+    bridge.drive_state_pub = SimpleNamespace(publish=deliver)
+    goal = guard.active_goals.copy()
+    bridge.tick()
+    adapter.last_command, adapter.last_command_time_ns = (.35, 0.), int(clock[0] * 1e9)
+    if stream == 'estimator':
+        bridge.estimator_at = clock[0] - 5.1
+    elif stream == 'velocity':
+        bridge.velocity_at = clock[0] - 1.1
+    else:
+        bridge.velocity.header.stamp = Time(seconds=clock[0] - 1.1).to_msg()
+    bridge.tick()
+    guard.tick()
+    assert states[-1] == DriveState.WAITING_FOR_REPORT
+    assert not readiness[-1] and commands[-1] == outputs[-1].velocity.x == 0.
+    assert not calls and not guard.latched and guard.active_goals == goal
+
+    # The guard continues sending zero during the pause.
+    adapter.command_callback(Twist())
+    clock[0] += 4.5
+    if stream == 'estimator':
+        bridge.velocity_at = clock[0]
+        bridge.velocity.header.stamp = Time(seconds=clock[0]).to_msg()
+    else:
+        bridge.estimator_at = clock[0]
+        if stream == 'delayed_stamp':
+            bridge.velocity_at = clock[0]
+    bridge.tick()
+    assert states[-1] == DriveState.WAITING_FOR_REPORT and not calls
+    if end == 'recovered':
+        bridge.estimator_at = bridge.velocity_at = clock[0]
+        bridge.velocity.header.stamp = Time(seconds=clock[0]).to_msg()
+        bridge.tick()
+        assert states[-1] == DriveState.READY
+        update(14.)
+        guard.tick()
+        update(17.1)
+        guard.tick()
+        adapter.publish_command()
+        assert readiness[-1] and guard.active_goals == goal and not guard.latched
+        assert not guard.path_clear and commands[-1] == outputs[-1].velocity.x == 0.
+        update(17.2)
+        guard.goal_started = Time(seconds=12., clock_type=guard.get_clock().now().clock_type)
+        guard.route_map = None
+        guard.update_path(Header(frame_id='map', stamp=guard.get_clock().now().to_msg()), lambda: True)
+        cmd = Twist()
+        cmd.linear.x = .3
+        guard.command_callback(cmd)
+        guard.tick()
+        assert commands[-1] == pytest.approx(.3)
+        adapter.command_callback(cmd)
+        clock[0] += .1
+        adapter.publish_command()
+        assert outputs[-1].velocity.x > 0. and not calls
+    else:
+        if end in ('expired', 'alternating'):
+            clock[0] += .5
+            if end == 'alternating':
+                if stream == 'estimator':
+                    bridge.estimator_at, bridge.velocity_at = clock[0], clock[0] - 1.1
+                else:
+                    bridge.velocity_at, bridge.estimator_at = clock[0], clock[0] - 5.1
+                    bridge.velocity.header.stamp = Time(seconds=clock[0]).to_msg()
+        elif end == 'ekf_fault':
+            bridge.estimator_at = clock[0]
+            bridge.estimator.attitude_status_flag = False
+        else:
+            bridge.velocity_at = clock[0]
+            bridge.velocity.twist.linear.x = 1.6
+        bridge.tick()
+        guard.tick()
+        assert states[-1] == DriveState.UNAVAILABLE and not readiness[-1]
+        adapter.fcu_state_time = clock[0]
+        adapter.stop_callback(Bool(data=guard.tracking_stop_latched))
+        assert guard.tracking_stop_latched and calls[-1][0].custom_mode == 'HOLD'

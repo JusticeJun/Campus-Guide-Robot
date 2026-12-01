@@ -92,7 +92,7 @@ def test_calibration_speed_config_and_odom_qualification_are_bound(profile_files
     profile, data = profile_files
     params = tmp_path / 'params.yaml'
     params.write_text(
-        Path(PARAMS).read_text().replace('desired_linear_vel: 0.35', 'desired_linear_vel: 0.5')
+        Path(PARAMS).read_text().replace('desired_linear_vel: 0.4', 'desired_linear_vel: 0.3')
     )
     with pytest.raises(ValueError, match='changed or not commissioned'):
         load_profile(str(profile), 'drive', params_file=str(params))
@@ -167,6 +167,21 @@ def test_footprint_and_interpolation_catch_center_free_collisions():
     assert not path_is_clear([pose(0, 0)], msg, foot, 0.05)
 
 
+def test_rotated_footprint_uses_map_indices_of_nonzero_cells():
+    msg = grid()
+    msg.info.resolution = 0.05
+    msg.info.origin.position.x, msg.info.origin.position.y = -5.0, 3.25
+    vehicle = pose(-2.5, 5.25)
+    vehicle.pose.orientation.z = math.sin(math.pi / 8)
+    vehicle.pose.orientation.w = math.cos(math.pi / 8)
+    foot = [[0.41, 0.135], [0.41, -0.135], [-0.07, -0.135], [-0.07, 0.135]]
+    # Both cells are in the search window. Only the northeast cell is under the body.
+    msg.data[36 * msg.info.width + 54] = 100
+    assert path_is_clear([vehicle], msg, foot, 0.0)
+    msg.data[44 * msg.info.width + 54] = -1
+    assert not path_is_clear([vehicle], msg, foot, 0.0)
+
+
 def test_localization_quality_rejects_unregistered_invalid_or_uncertain_pose():
     msg = PoseWithCovarianceStamped()
     msg.header.frame_id = 'map'
@@ -187,15 +202,25 @@ def test_static_costmaps_and_existing_vehicle_settings_are_preserved():
     legacy = yaml.safe_load((ROOT / 'config/nav2_gps.yaml').read_text())
     controller = config['controller_server']['ros__parameters']['FollowPath'].copy()
     previous = legacy['controller_server']['ros__parameters']['FollowPath'].copy()
-    assert controller.pop('desired_linear_vel') == 0.35
-    assert controller.pop('regulated_linear_scaling_min_speed') == 0.25
+    assert controller.pop('desired_linear_vel') == 0.4
+    assert controller.pop('regulated_linear_scaling_min_speed') == 0.28
+    assert controller.pop('min_approach_linear_velocity') == 0.24
     previous.pop('desired_linear_vel')
     previous.pop('regulated_linear_scaling_min_speed')
+    previous.pop('min_approach_linear_velocity')
     assert controller == previous
     a = config['velocity_smoother']['ros__parameters'].copy()
     b = legacy['velocity_smoother']['ros__parameters'].copy()
     a.pop('odom_topic')
     b.pop('odom_topic')
+    assert a['max_velocity'] == [.4, 0., .288]
+    a.pop('max_velocity'); b.pop('max_velocity')
+    assert a.pop('min_velocity') == [0., 0., -.288]
+    b.pop('min_velocity')
+    assert a.pop('smoothing_frequency') == 20.0
+    b.pop('smoothing_frequency')
+    assert a['max_accel'] == [.12, 0., .4]
+    a.pop('max_accel'); b.pop('max_accel')
     assert a == b
     for name in ('local_costmap', 'global_costmap'):
         p = config[name][name]['ros__parameters']
@@ -312,7 +337,7 @@ def test_corrected_vehicle_geometry_and_camera_reference():
         assert footprint == expected
     profile = yaml.safe_load((ROOT / 'config/navigation_profile.example.yaml').read_text())
     assert profile['base_to_camera'] == pytest.approx(
-        [0.3048 - 0.0047, 0.0175, 0.2032, 0.0, 0.0, 0.0]
+        [0.32, 0.0175, 0.29, 0.0, 0.0, 0.0]
     )
 
 

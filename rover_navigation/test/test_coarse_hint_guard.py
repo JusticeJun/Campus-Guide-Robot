@@ -11,9 +11,7 @@ from std_srvs.srv import Trigger
 import pytest
 
 from rover_navigation.localization_guard_node import LocalizationGuard
-from test_guard_readiness import ros_time
-
-pytest_plugins = ['test_guard_readiness']
+from test_guard_readiness import ros_time, runtime
 
 
 def enable(runtime):

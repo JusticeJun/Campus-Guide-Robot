@@ -2,10 +2,17 @@
 
 from collections import deque
 from dataclasses import dataclass
+from enum import IntEnum
 import math
 import struct
 
 import numpy as np
+
+
+class DriveState(IntEnum):
+    UNAVAILABLE = 0
+    READY = 1
+    WAITING_FOR_REPORT = 2
 
 
 # No actuator tuning or arming-check bypass belongs in this profile.
@@ -69,14 +76,14 @@ def rotation(q):
     )
 
 
-def covariance(values):
+def covariance(values, maximum_variance=1.0):
     """Reject unknown/invalid covariance and retain cross correlations."""
     cov = np.asarray(values, dtype=float).reshape(6, 6)
     if (
         not np.isfinite(cov).all()
         or not np.allclose(cov, cov.T, atol=1e-7)
         or np.linalg.eigvalsh(cov).min() < -1e-7
-        or np.diag(cov).max() > 1.0
+        or np.diag(cov).max() > maximum_variance
     ):
         raise ValueError('invalid or excessive covariance')
     # RTAB registration covariance is not calibrated global uncertainty.
@@ -97,7 +104,7 @@ class Estimate:
     velocity_covariance: list
 
 
-def convert_odometry(msg, offset):
+def convert_odometry(msg, offset, integrated_pose=False):
     """Move base_link to FCU center, then convert both FLU axes to FRD."""
     if msg.header.frame_id != 'odom' or msg.child_frame_id != 'base_link':
         raise ValueError('expected odom -> base_link; map corrections are forbidden')
@@ -119,7 +126,11 @@ def convert_odometry(msg, offset):
     pose_j, twist_j = np.eye(6), np.eye(6)
     pose_j[:3, 3:] = -skew(rot @ lever)
     twist_j[:3, 3:] = -skew(lever)
-    pcov = axes @ pose_j @ covariance(msg.pose.covariance) @ pose_j.T @ axes
+    # A velocity-integrated local frame accumulates origin uncertainty even
+    # while its current motion is measured accurately. Forward that uncertainty
+    # honestly to the FCU; do not clip it or mistake it for a sensor-loss marker.
+    # RTAB's invalid/uninitialized 9999 sentinel remains rejected.
+    pcov = axes @ pose_j @ covariance(msg.pose.covariance, 9998.0 if integrated_pose else 1.0) @ pose_j.T @ axes
     vcov = axes @ twist_j @ covariance(msg.twist.covariance) @ twist_j.T @ axes
     indices = np.triu_indices(6)
     return Estimate(

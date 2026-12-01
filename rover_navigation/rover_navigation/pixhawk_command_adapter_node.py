@@ -8,14 +8,18 @@ import rclpy
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
-from std_msgs.msg import Bool
+from rover_navigation.external_navigation import DriveState
+from std_msgs.msg import UInt8, Bool
 from sensor_msgs.msg import LaserScan
+from rover_navigation.speed_policy import (
+    AccelerationLimiter, MAXIMUM_ACCELERATION, MAXIMUM_FORWARD_SPEED, MAXIMUM_REVERSE_SPEED,
+)
 
 
 def bounded_motion(speed, yaw_rate, max_speed, minimum_turning_radius,
                    max_reverse_speed=0.0):
-    speed = max(-min(max(0.0, max_reverse_speed), 0.4),
-                min(float(speed), max_speed, 0.4))
+    speed = max(-min(max(0.0, max_reverse_speed), MAXIMUM_REVERSE_SPEED),
+                min(float(speed), max_speed, MAXIMUM_FORWARD_SPEED))
     if speed == 0.0:
         return 0.0, 0.0
     max_yaw_rate = abs(speed) / minimum_turning_radius
@@ -49,22 +53,24 @@ class PixhawkCommandAdapter(Node):
         self.declare_parameter('cmd_vel_topic', '/cmd_vel')
         self.declare_parameter('command_timeout_s', 0.5)
         self.declare_parameter('publish_rate_hz', 10.0)
-        self.declare_parameter('maximum_speed_m_s', 0.4)
+        self.declare_parameter('maximum_speed_m_s', MAXIMUM_FORWARD_SPEED)
         self.declare_parameter('maximum_reverse_speed_m_s', 0.0)
         self.declare_parameter('minimum_turning_radius_m', 1.7)
+        self.declare_parameter('maximum_acceleration_m_s2', MAXIMUM_ACCELERATION)
         self.hold_on_fault = self.declare_parameter('hold_on_fault', False).value
         self.require_externalnav = self.declare_parameter('require_externalnav', False).value
         self.require_scan = self.declare_parameter('require_scan', False).value
         self.scan_timeout = self.declare_parameter('scan_timeout_s', 2.0).value
         self.scan_stamp = None
         if self.require_scan:
-            self.create_subscription(LaserScan, '/scan_front', self.scan_callback,
+            self.create_subscription(LaserScan, '/scan_front_safety', self.scan_callback,
                                      qos_profile_sensor_data)
+        self.externalnav_waiting = False
         self.externalnav_ready = False
         self.externalnav_at = -float('inf')
         if self.require_externalnav:
             self.create_subscription(
-                Bool, '/external_navigation/ready', self.externalnav_callback, 1
+                UInt8, '/external_navigation/drive_state', self.externalnav_callback, 1
             )
         self.hold_pending = self.guard_stop = False
         self.fcu_state = None
@@ -94,6 +100,8 @@ class PixhawkCommandAdapter(Node):
         rate = float(self.get_parameter('publish_rate_hz').value)
         if rate <= 0.0:
             raise ValueError('publish_rate_hz must be positive')
+        self.acceleration_limiter = AccelerationLimiter(
+            float(self.get_parameter('maximum_acceleration_m_s2').value), 1.0 / rate)
         self.create_timer(1.0 / rate, self.publish_command)
 
     def command_callback(self, msg):
@@ -112,12 +120,17 @@ class PixhawkCommandAdapter(Node):
             self.get_parameter('maximum_reverse_speed_m_s').value,
         )
         self.last_command_time_ns = self.get_clock().now().nanoseconds
+        if self.last_command[0] == 0.0:
+            self.publish_command()
 
     def externalnav_callback(self, msg):
         """Consume readiness separately from upstream navigation readiness."""
-        self.externalnav_ready = msg.data
+        if getattr(self, 'externalnav_waiting', False) and msg.data == DriveState.READY:
+            self.last_command = self.last_command_time_ns = None
+        self.externalnav_waiting = msg.data == DriveState.WAITING_FOR_REPORT
+        self.externalnav_ready = msg.data == DriveState.READY
         self.externalnav_at = time.monotonic()
-        if not msg.data:
+        if not self.externalnav_ready:
             self.publish_command()
 
     def scan_callback(self, msg):
@@ -202,22 +215,25 @@ class PixhawkCommandAdapter(Node):
 
     def publish_command(self):
         timeout_ns = self.get_parameter('command_timeout_s').value * 1e9
-        stale = (
-            self.last_command_time_ns is None
-            or not 0
-            <= self.get_clock().now().nanoseconds - self.last_command_time_ns
-            <= timeout_ns
-        )
-        if stale and self.last_command is not None and abs(self.last_command[0]) > 0.0:
+        age_ns = (self.get_clock().now().nanoseconds - self.last_command_time_ns
+                  if self.last_command_time_ns is not None else None)
+        stale = age_ns is None or not 0 <= age_ns <= timeout_ns
+        # Keep publishing zero during a controller scheduling gap. Allow
+        # 1.5 seconds at zero for fresh commands before escalating to HOLD.
+        if self.last_command and self.last_command[0] and (
+                age_ns is None or age_ns < 0 or age_ns > timeout_ns + 1_500_000_000):
             self.request_fault_hold('command watchdog expired during motion')
         external_block = self.externalnav_blocked()
-        if external_block and self.last_command is not None and abs(self.last_command[0]) > 0.0:
+        report_pause = (getattr(self, 'externalnav_waiting', False)
+                        and time.monotonic() - self.externalnav_at <= 2.0)
+        if external_block and not report_pause and self.last_command is not None and abs(self.last_command[0]) > 0.0:
             self.request_fault_hold('external navigation unavailable')
         self.service_fault_hold()
         blocked = (
             stale or external_block or self.scan_blocked() or getattr(self, 'hold_pending', False)
         )
         speed, yaw_rate = (0.0, 0.0) if blocked else (self.last_command or (0.0, 0.0))
+        speed, yaw_rate = self.acceleration_limiter.step(speed, yaw_rate, time.monotonic())
         command = make_position_target(speed, yaw_rate)
         command.header.stamp = self.get_clock().now().to_msg()
         self.publisher.publish(command)

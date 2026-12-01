@@ -20,6 +20,7 @@
   <exec_depend>nav2_bringup</exec_depend>
   <exec_depend>localization_recovery_bt</exec_depend>
   <exec_depend>ackermann_rpp</exec_depend>
+  <exec_depend>ackermann_planner</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>
   <exec_depend>rtabmap_slam</exec_depend>
   <exec_depend>rtabmap_odom</exec_depend>
@@ -29,15 +30,18 @@
   <exec_depend>nav2_collision_monitor</exec_depend>
   <exec_depend>rtabmap_launch</exec_depend>
   <exec_depend>realsense2_camera</exec_depend>
+  <exec_depend>rover_camera</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>nav2_rviz_plugins</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>python3-pyqt5</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-pymavlink-pip</exec_depend>
   <exec_depend>python3-matplotlib</exec_depend>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>rclcpp_components</exec_depend>
   <exec_depend>rmw_cyclonedds_cpp</exec_depend>
   <exec_depend>rosbag2</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
@@ -50,6 +54,7 @@
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>
+  <test_depend>composition_interfaces</test_depend>
   <test_depend>python3-pytest</test_depend>
 
   <export>

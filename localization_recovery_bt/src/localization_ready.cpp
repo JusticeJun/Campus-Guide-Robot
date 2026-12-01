@@ -9,9 +9,148 @@
 
 #include "behaviortree_cpp_v3/bt_factory.h"
 #include "behaviortree_cpp_v3/decorator_node.h"
+#include "behaviortree_cpp_v3/control_node.h"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/bool.hpp"
+#include "tf2_ros/buffer.h"
+#include "nav2_util/robot_utils.hpp"
+
+// Detect an offset before the controller's disconnected-path stop (0.75 m).
+// Stay on the first gear segment so an overlapping later leg cannot hide it.
+bool pathTracksPose(const nav_msgs::msg::Path & path,
+  const geometry_msgs::msg::PoseStamped & robot, double limit = .45)
+{
+  if (path.poses.empty() || path.header.frame_id != robot.header.frame_id) {return false;}
+  size_t end=path.poses.size();
+  for(size_t i=1;i+1<end;++i) {
+    const auto & a=path.poses[i-1].pose.position;
+    const auto & b=path.poses[i].pose.position;
+    const auto & c=path.poses[i+1].pose.position;
+    if((b.x-a.x)*(c.x-b.x)+(b.y-a.y)*(c.y-b.y)<-1e-8) {end=i+1;break;}
+  }
+  double gap=INFINITY;
+  for(size_t i=0;i<end;++i) {
+    const auto & p=path.poses[i].pose.position;
+    gap=std::min(gap,std::hypot(p.x-robot.pose.position.x,p.y-robot.pose.position.y));
+  }
+  return std::isfinite(gap) && gap <= limit;
+}
+
+class PathTracksRobot : public BT::ConditionNode {
+public:
+  PathTracksRobot(const std::string & name, const BT::NodeConfiguration & config)
+  : BT::ConditionNode(name, config) {}
+  static BT::PortsList providedPorts() {
+    return {BT::InputPort<nav_msgs::msg::Path>("path")};
+  }
+  BT::NodeStatus tick() override {
+    nav_msgs::msg::Path path;
+    geometry_msgs::msg::PoseStamped robot;
+    if (!getInput("path",path) || path.poses.empty()) {return BT::NodeStatus::FAILURE;}
+    auto buffer=config().blackboard->get<std::shared_ptr<tf2_ros::Buffer>>("tf_buffer");
+    if (!nav2_util::getCurrentPose(robot,*buffer,path.header.frame_id,"base_link",0.0)) {
+      return BT::NodeStatus::FAILURE;
+    }
+    return pathTracksPose(path,robot) ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+  }
+};
+
+using Waypoints = std::vector<geometry_msgs::msg::PoseStamped>;
+
+void trimTransitGuides(Waypoints & goals, size_t suffix,
+  const geometry_msgs::msg::PoseStamped & robot)
+{
+  while (goals.size() > suffix && goals.size() > 1) {
+    const auto & guide = goals.front();
+    if (guide.header.frame_id != robot.header.frame_id ||
+      std::hypot(guide.pose.position.x - robot.pose.position.x,
+                 guide.pose.position.y - robot.pose.position.y) > 1.5) {break;}
+    goals.erase(goals.begin());
+  }
+}
+
+class TrimTransitGuides : public BT::SyncActionNode {
+public:
+  using BT::SyncActionNode::SyncActionNode;
+  static BT::PortsList providedPorts() {
+    return {BT::BidirectionalPort<Waypoints>("goals"), BT::InputPort<unsigned>("suffix")};
+  }
+  BT::NodeStatus tick() override {
+    Waypoints goals;
+    unsigned suffix;
+    if (!getInput("goals", goals) || !getInput("suffix", suffix)) {return BT::NodeStatus::FAILURE;}
+    if (goals.size() > suffix) {
+      auto buffer = config().blackboard->get<std::shared_ptr<tf2_ros::Buffer>>("tf_buffer");
+      geometry_msgs::msg::PoseStamped robot;
+      if (!nav2_util::getCurrentPose(robot, *buffer, goals.front().header.frame_id, "base_link", 0.0)) {
+        return BT::NodeStatus::FAILURE;
+      }
+      trimTransitGuides(goals, suffix, robot);
+      setOutput("goals", goals);
+    }
+    return BT::NodeStatus::SUCCESS;
+  }
+};
+
+bool shortReverseToGuide(const nav_msgs::msg::Path & path,
+  const geometry_msgs::msg::PoseStamped & guide, double limit)
+{
+  if (path.poses.empty() || path.header.frame_id != guide.header.frame_id) {return false;}
+  double reverse = 0.;
+  for (size_t i = 1; i < path.poses.size(); ++i) {
+    const auto & a = path.poses[i - 1].pose;
+    const auto & b = path.poses[i].pose;
+    const double dx = b.position.x - a.position.x, dy = b.position.y - a.position.y;
+    const auto & q = a.orientation;
+    const double yaw = std::atan2(2*(q.w*q.z + q.x*q.y), 1-2*(q.y*q.y + q.z*q.z));
+    if (dx*std::cos(yaw) + dy*std::sin(yaw) < 0.) {reverse += std::hypot(dx, dy);}
+    if (!std::isfinite(reverse) || reverse > limit + 1e-6) {return false;}
+    if (std::hypot(b.position.x - guide.pose.position.x,
+                   b.position.y - guide.pose.position.y) < 0.15) {return true;}
+  }
+  return false;
+}
+
+class CheckTransitReverse : public BT::ConditionNode {
+public:
+  using BT::ConditionNode::ConditionNode;
+  static BT::PortsList providedPorts() {
+    return {BT::InputPort<Waypoints>("goals"), BT::InputPort<unsigned>("suffix"),
+      BT::InputPort<nav_msgs::msg::Path>("path"), BT::InputPort<double>("limit")};
+  }
+  BT::NodeStatus tick() override {
+    Waypoints goals;
+    unsigned suffix;
+    if (!getInput("goals", goals) || !getInput("suffix", suffix)) {return BT::NodeStatus::FAILURE;}
+    if (goals.size() <= suffix) {return BT::NodeStatus::SUCCESS;}
+    nav_msgs::msg::Path path;
+    double limit;
+    return getInput("path", path) && getInput("limit", limit) &&
+      shortReverseToGuide(path, goals.front(), limit) ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+  }
+};
+
+class PathGoalsMatch : public BT::ConditionNode {
+public:
+  PathGoalsMatch(const std::string & name, const BT::NodeConfiguration & config)
+  : BT::ConditionNode(name, config) {}
+  static BT::PortsList providedPorts() {
+    return {BT::InputPort<std::vector<geometry_msgs::msg::PoseStamped>>("goals"),
+      BT::InputPort<std::vector<geometry_msgs::msg::PoseStamped>>("path_goals")};
+  }
+  BT::NodeStatus tick() override {
+    std::vector<geometry_msgs::msg::PoseStamped> goals,cached;
+    if (!getInput("goals",goals) || !getInput("path_goals",cached) ||
+      goals.empty() || goals.size()!=cached.size()) {return BT::NodeStatus::FAILURE;}
+    for(size_t i=0;i<goals.size();++i) {
+      if(goals[i].header.frame_id!=cached[i].header.frame_id || goals[i].pose!=cached[i].pose) {
+        return BT::NodeStatus::FAILURE;
+      }
+    }
+    return BT::NodeStatus::SUCCESS;
+  }
+};
 
 // Keep NavigateToPose RUNNING while halting its planner/controller subtree.
 // Restarting the subtree forces ComputePathToPose before a fresh FollowPath.
@@ -33,13 +172,19 @@ public:
       }, options);
   }
 
-  static BT::PortsList providedPorts() {return {};}
+  static BT::PortsList providedPorts() {
+    return {BT::OutputPort<nav_msgs::msg::Path>("path")};
+  }
 
   BT::NodeStatus tick() override
   {
     executor_.spin_some();
     if (!ready_) {
       resetChild();  // Nav2 BtActionNode::halt cancels the subordinate action.
+      // The guard invalidates its path on loss. A retained blackboard path
+      // otherwise restarts FollowPath without a new planner publication, so
+      // the guard holds zero until the controller's progress timeout expires.
+      setOutput("path", nav_msgs::msg::Path{});
       return BT::NodeStatus::RUNNING;
     }
     return child_node_->executeTick();
@@ -162,7 +307,8 @@ public:
         const double yaw=std::atan2(2*(q.w*q.z+q.x*q.y),1-2*(q.y*q.y+q.z*q.z));
         const int gear=(b.position.x-a.position.x)*std::cos(yaw)+
           (b.position.y-a.position.y)*std::sin(yaw)<0 ? -1 : 1;
-        cost+=length*(gear<0 ? 3. : 1.);
+        // Match Smac's reverse penalty in lidar_navigation.py.
+        cost+=length*(gear<0 ? 2. : 1.);
         if(previous && previous!=gear) {cost+=1.;}
         previous=gear;
       }
@@ -191,7 +337,7 @@ public:
     const double absolute_gain = switches_side ? 2.0 : 1.0;
     const double relative_gain = switches_side ? 0.80 : 0.90;
     const bool replace = current.header.frame_id != candidate.header.frame_id ||
-      gap > 0.6 || (new_length + absolute_gain < old_length && new_length < relative_gain * old_length);
+      gap > 0.45 || (new_length + absolute_gain < old_length && new_length < relative_gain * old_length);
     if (replace) {
       setOutput("selected", candidate);
     } else {
@@ -230,11 +376,101 @@ private:
  bool paused_{false};
 };
 
+// A controller failure must trigger a fresh plan, not retry the same blocked
+// path simply because the global costmap still considers it valid.
+class InvalidateCurrentPath : public BT::SyncActionNode {
+public:
+ InvalidateCurrentPath(const std::string & name, const BT::NodeConfiguration & config)
+ : BT::SyncActionNode(name, config) {}
+ static BT::PortsList providedPorts() {
+   return {BT::OutputPort<nav_msgs::msg::Path>("path"),
+     BT::OutputPort<geometry_msgs::msg::PoseStamped>("path_goal")};
+ }
+ BT::NodeStatus tick() override {
+   setOutput("path", nav_msgs::msg::Path{});
+   setOutput("path_goal", geometry_msgs::msg::PoseStamped{});
+   return BT::NodeStatus::SUCCESS;
+ }
+};
+
+// Count consecutive recoveries at a blockage. Only measurable net progress
+// toward the same destination earns a fresh budget; rocking in place cannot.
+class RecoveryBudget {
+public:
+  bool consume(double remaining, unsigned limit) {
+    if (std::isfinite(remaining) && (!std::isfinite(anchor_) || remaining <= anchor_ - 2.0)) {
+      anchor_ = remaining;
+      used_ = 0;
+    }
+    if (used_ >= limit) {return false;}
+    ++used_;
+    return true;
+  }
+
+private:
+  double anchor_{std::numeric_limits<double>::infinity()};
+  unsigned used_{0};
+};
+
+class RecoverWithProgress : public BT::ControlNode {
+public:
+  using BT::ControlNode::ControlNode;
+  static BT::PortsList providedPorts() {
+    return {BT::InputPort<unsigned>("number_of_retries"),
+      BT::InputPort<geometry_msgs::msg::PoseStamped>("goal")};
+  }
+
+  void halt() override {
+    recovering_ = false;
+    budget_ = RecoveryBudget{};
+    BT::ControlNode::halt();
+  }
+
+  BT::NodeStatus tick() override {
+    if (childrenCount() != 2) {throw BT::RuntimeError("RecoverWithProgress requires two children");}
+    setStatus(BT::NodeStatus::RUNNING);
+    const size_t index = recovering_ ? 1 : 0;
+    auto result = children_nodes_[index]->executeTick();
+    if (result == BT::NodeStatus::RUNNING) {return result;}
+    haltChild(index);
+    if (!recovering_ && result == BT::NodeStatus::FAILURE) {
+      unsigned limit;
+      geometry_msgs::msg::PoseStamped goal, robot;
+      double remaining = std::numeric_limits<double>::infinity();
+      auto buffer = config().blackboard->get<std::shared_ptr<tf2_ros::Buffer>>("tf_buffer");
+      if (getInput("goal", goal) && !goal.header.frame_id.empty() &&
+          nav2_util::getCurrentPose(robot, *buffer, goal.header.frame_id, "base_link", 0.0)) {
+        remaining = std::hypot(goal.pose.position.x - robot.pose.position.x,
+                               goal.pose.position.y - robot.pose.position.y);
+      }
+      if (getInput("number_of_retries", limit) && budget_.consume(remaining, limit)) {
+        recovering_ = true;
+        return BT::NodeStatus::RUNNING;
+      }
+    } else if (recovering_ && result == BT::NodeStatus::SUCCESS) {
+      recovering_ = false;
+      return BT::NodeStatus::RUNNING;
+    }
+    halt();
+    return result;
+  }
+
+private:
+  RecoveryBudget budget_;
+  bool recovering_{false};
+};
+
 BT_REGISTER_NODES(factory)
 {
+  factory.registerNodeType<RecoverWithProgress>("RecoverWithProgress");
   factory.registerNodeType<LocalizationReady>("LocalizationReady");
   factory.registerNodeType<OperatorPause>("OperatorPause");
   factory.registerNodeType<PathGoalMatches>("PathGoalMatches");
   factory.registerNodeType<SelectEfficientPath>("SelectEfficientPath");
   factory.registerNodeType<YieldToObstacle>("YieldToObstacle");
+  factory.registerNodeType<InvalidateCurrentPath>("InvalidateCurrentPath");
+  factory.registerNodeType<TrimTransitGuides>("TrimTransitGuides");
+  factory.registerNodeType<CheckTransitReverse>("CheckTransitReverse");
+  factory.registerNodeType<PathTracksRobot>("PathTracksRobot");
+  factory.registerNodeType<PathGoalsMatch>("PathGoalsMatch");
 }
