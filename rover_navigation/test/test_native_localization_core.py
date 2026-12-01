@@ -37,7 +37,8 @@ def test_verified_core_environment_preserves_existing_dependencies(tmp_path, mon
     prefix, library, _, _ = installed_fixture(tmp_path, monkeypatch)
     actions = localization_map_environment(prefix)
     context = LaunchContext()
-    context.environment['LD_LIBRARY_PATH'] = '/opt/ros/humble/lib'
+    # LaunchContext exposes os.environ; restore the loader path for later ROS children.
+    monkeypatch.setenv('LD_LIBRARY_PATH', '/opt/ros/humble/lib')
     for action in actions:
         action.execute(context)
     assert context.environment['LD_LIBRARY_PATH'] == (
