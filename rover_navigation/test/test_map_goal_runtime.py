@@ -40,7 +40,7 @@ def test_map_directory_drive_has_no_gps_or_commissioning_dependency(map_director
     assert profile['map'] == str(map_directory / 'rtabmap.yaml')
     assert 'alignment' not in profile and 'waypoints_file' not in profile
     assert FilePath(params).is_file() and FilePath(runtime).is_file()
-    assert profile['base_to_camera'] == [0.3001, 0.0175, 0.2032, 0.0, 0.0, 0.0]
+    assert profile['base_to_camera'] == [0.32, 0.0175, 0.29, 0.0, 0.0, 0.0]
 
 
 def test_explicit_artifacts_and_session_config_precedence(map_directory):
@@ -77,19 +77,23 @@ def test_map_selection_rejects_missing_and_ambiguous_artifacts(map_directory):
 @pytest.fixture
 def guard():
     node = object.__new__(LocalizationGuard)
+    # __new__ bypasses the constructor's initial registration state.
+    node.native_localization_initialized = False
     now, outputs, health = [10.0], [], ['']
     node.get_clock = lambda: SimpleNamespace(
         now=lambda: Time(clock_type=ClockType.ROS_TIME, seconds=now[0])
     )
     node.get_parameter = lambda key: SimpleNamespace(
         value={'stable_duration_s': 3.0, 'path_timeout_s': 4.0, 'footprint_padding': 0.0,
-               'maximum_reverse_speed_m_s': 0.0}[key]
+               'maximum_reverse_speed_m_s': 0.0, 'odometry_timeout_s': 1.0}[key]
     )
     node.publisher = SimpleNamespace(publish=lambda msg: outputs.append(msg.linear.x))
     node.ready_pub = SimpleNamespace(publish=lambda msg: None)
     node.stop_latched_pub = SimpleNamespace(publish=lambda msg: None)
     node.report = lambda text: None
     node.health_reason = lambda: health[0]
+    node.tracking_health_reason = lambda: health[0]
+    node.odom_time = node.odom_info_time = Time(clock_type=ClockType.ROS_TIME, seconds=10.)
     node.goal_source = 'nav2'
     node.recovering = False
     node.odom_rejection = ''
@@ -428,3 +432,45 @@ def test_canceling_then_terminal_keeps_action_outcome_visible(guard):
     node.goal_status_callback(status(GoalStatus.STATUS_CANCELED))
     node.tick()
     assert reports[-1] == 'ready_goal_canceled' and not node.active_goals
+
+
+def test_waypoint_goal_is_guarded_and_single_goal_status_cannot_erase_it(guard):
+    node, _, _, _ = guard
+    node.goal_status_callback(status(GoalStatus.STATUS_EXECUTING), 'through')
+    assert node.goal_is_active()
+    node.goal_status_callback(GoalStatusArray(), 'pose')
+    assert node.goal_is_active()
+    node.goal_status_callback(status(GoalStatus.STATUS_CANCELED), 'through')
+    assert not node.goal_is_active()
+
+
+def test_serialized_native_path_matches_ros_validation():
+    from rclpy.serialization import serialize_message
+    from geometry_msgs.msg import PoseStamped
+    from nav_msgs.msg import Path
+    from rover_navigation.localization_guard_node import read_native_plan, valid_native_plan
+
+    path = Path()
+    path.header.frame_id = 'map'
+    path.header.stamp.sec = 129
+    for frame in ('', 'map', '', 'map'):
+        waypoint = PoseStamped()
+        waypoint.header.frame_id = frame
+        waypoint.pose.orientation.w = 1.
+        path.poses.append(waypoint)
+        header, valid = read_native_plan(serialize_message(path))
+        assert valid and header == path.header
+
+    for field, bad in [('frame', 'odom'), ('norm', 0.), ('x', float('nan')), ('empty', None)]:
+        if field == 'frame':
+            path.poses[-1].header.frame_id = bad
+        elif field == 'norm':
+            path.poses[-1].header.frame_id = ''
+            path.poses[-1].pose.orientation.w = bad
+        elif field == 'x':
+            path.poses[-1].pose.orientation.w = 1.
+            path.poses[-1].pose.position.x = bad
+        else:
+            path.poses.clear()
+        _, valid = read_native_plan(serialize_message(path))
+        assert not valid and not valid_native_plan(path)

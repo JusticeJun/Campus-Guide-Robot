@@ -1,0 +1,2 @@
+# Upstream RTAB-Map C++ files use CRLF; preserve patch context byte for byte.
+*.patch -text whitespace=cr-at-eol

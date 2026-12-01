@@ -8,10 +8,10 @@ alignment:
   enu_to_map: null               # [translation x m, y m, yaw rad], NOT PGM origin
   reviewed: false               # One-time surveyed/reference-anchor assessment
 # This vehicle: rear axle midpoint at wheel-axis height, X forward/Y left/Z up.
-# First-pass D435if mounting: measured [0.3048,0,0.2032], corrected to depth origin.
-# Front glass -> depth origin: -4.7 mm X; body center -> left imager: +17.5 mm Y.
+# Current camera_link offset from base_link: X=0.32m, Z=0.29m.
+# Retain the previously configured +17.5mm leftward offset (operator confirmed).
 # Radians; slight upward mounting tilt is approximated as level. See docs/hardware.md.
-base_to_camera: [0.3001, 0.0175, 0.2032, 0.0, 0.0, 0.0]
+base_to_camera: [0.32, 0.0175, 0.29, 0.0, 0.0, 0.0]
 odometry_provider: rgbd_odometry # Sole odom -> base_link owner in this version
 odometry_qualified: false       # One-time sensor commissioning; not per-run RViz
 rgb_topic: /camera/camera/color/image_raw

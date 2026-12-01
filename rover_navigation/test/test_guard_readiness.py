@@ -57,6 +57,31 @@ def test_explicit_tracking_loss_stops_in_callback_and_never_auto_resumes(strict_
         assert commands[-1] == 0.0 and readiness[-1] is False
 
 
+def test_healthy_sensor_callbacks_leave_command_cadence_to_timer(strict_runtime):
+    guard, update, _, readiness, commands = strict_runtime
+    update(13.2)
+    count = len(commands)
+    for _ in range(4):
+        guard.odometry_callback(deepcopy(guard.odom))
+        guard.odom_info_callback(deepcopy(guard.odom_info))
+    assert len(commands) == count
+    guard.tick()
+    assert len(commands) == count + 1 and readiness[-1] and commands[-1] == .4
+
+
+@pytest.mark.parametrize('source', ['odom', 'info'])
+@pytest.mark.parametrize('stamp', [10.0, 13.5])
+def test_invalid_sensor_stamp_still_stops_inside_callback(strict_runtime, source, stamp):
+    guard, _, _, readiness, commands = strict_runtime
+    msg = deepcopy(guard.odom if source == 'odom' else guard.odom_info)
+    msg.header.stamp = ros_time(stamp).to_msg()
+    count = len(commands)
+    callback = guard.odometry_callback if source == 'odom' else guard.odom_info_callback
+    callback(msg)
+    assert len(commands) > count and commands[-1] == 0.0 and not readiness[-1]
+    assert guard.tracking_stop_latched
+
+
 def test_lidar_reverse_passes_guard_but_tracking_loss_still_stops(strict_runtime):
     guard, update, _, readiness, commands = strict_runtime
     original = guard.get_parameter
@@ -65,7 +90,9 @@ def test_lidar_reverse_passes_guard_but_tracking_loss_still_stops(strict_runtime
     guard.command.linear.x = -.35
     update(13.2)
     guard.tick()
-    assert readiness[-1] and commands[-1] == -.35
+    # The shared vehicle speed policy caps reverse magnitude at 0.32 m/s,
+    # even when this caller requests a larger reverse allowance.
+    assert readiness[-1] and commands[-1] == -.32
     lost = OdomInfo(lost=True)
     lost.header.stamp = ros_time(13.2).to_msg()
     guard.odom_info_callback(lost)
@@ -74,32 +101,36 @@ def test_lidar_reverse_passes_guard_but_tracking_loss_still_stops(strict_runtime
 
 def test_fused_brief_loss_zeroes_without_cancel_and_recovers_same_goal(strict_runtime):
     guard, update, _, readiness, commands = strict_runtime
-    guard.tracking_loss_grace_s = 1.0
+    guard.tracking_loss_grace_s = 3.0
     guard.odom_info_callback(OdomInfo(lost=True))
     assert commands[-1] == 0.0 and not readiness[-1]
     assert not guard.latched
-    update(13.6)
+    update(15.4)  # Longer than the 17:29 field dropout while stopped.
     guard.tick()
     assert commands[-1] == 0.0 and not guard.latched
     guard.odom_info.lost = False
-    update(13.7)
+    update(15.5)
     guard.tick()
-    update(17.0)
+    update(18.8)
     guard.tick()
     assert not guard.latched and readiness[-1]
     # Recovery invalidates old commands; Nav2 supplies a new plan and command.
-    update(17.1)
+    update(18.9)
     guard.path_clear = True
     guard.tick()
     assert readiness[-1] and commands[-1] == .4
 
 
-def test_fused_persistent_loss_still_latches_after_bounded_zero_output(strict_runtime):
+@pytest.mark.parametrize('grace', [.5, 3.])
+def test_persistent_loss_latches_after_bounded_zero_output(strict_runtime, grace):
     guard, update, _, readiness, commands = strict_runtime
-    guard.tracking_loss_grace_s = 1.0
+    guard.tracking_loss_grace_s = grace
     guard.odom_info_callback(OdomInfo(lost=True))
     assert not guard.latched and commands[-1] == 0.0
-    update(14.11)
+    update(13.1 + grace - .01)
+    guard.tick()
+    assert not guard.latched and commands[-1] == 0.0
+    update(13.1 + grace + .01)
     guard.tick()
     assert guard.latched and not readiness[-1] and commands[-1] == 0.0
 
@@ -172,6 +203,12 @@ def test_tracking_ack_requires_healthy_stationary_cancelled_goal_and_new_plan(st
     guard.odom_info.lost = False
     guard.active_goals = set()
     update(14.0)
+    assert guard.health_reason() == 'waiting_native_localization_after_visual_odometry_lost'
+    localized = PoseWithCovarianceStamped()
+    localized.header.frame_id = 'map'
+    localized.header.stamp = ros_time(13.9).to_msg()
+    localized.pose = deepcopy(guard.odom.pose)
+    guard.localization_callback(localized)
     guard.tick()
     assert not guard.acknowledge_tracking_stop(None, Trigger.Response()).success
     update(17.1)
@@ -210,6 +247,12 @@ def test_auto_recovery_waits_for_cancel_and_stationary_then_requires_new_goal(st
     guard.tick()
     guard.odom_info.lost = False
     update(14.0)
+    assert guard.health_reason() == 'waiting_native_localization_after_visual_odometry_lost'
+    localized = PoseWithCovarianceStamped()
+    localized.header.frame_id = 'map'
+    localized.header.stamp = ros_time(13.9).to_msg()
+    localized.pose = deepcopy(guard.odom.pose)
+    guard.localization_callback(localized)
     guard.tick()
     update(18.0)
     guard.tick()
@@ -859,6 +902,71 @@ def test_native_registration_needs_no_continuous_match_or_second_covariance_gate
     assert not readiness[-1] and guard.health_reason() == 'stale_odom_localization'
 
 
+def test_expired_ai_handoff_distance_does_not_interrupt_healthy_live_navigation(runtime):
+    import json
+    from rover_navigation.registration_progress import RegistrationProgress
+
+    guard, refresh, _, readiness, commands = runtime
+    guard.native_localization_only = guard.native_localization_initialized = True
+    guard.resume_active = False
+    progress = guard.registration_progress = RegistrationProgress()
+    for tick in range(20, 1001):
+        t = tick/20
+        progress.record_odometry(t, t, 0.)
+        if tick == 40:
+            progress.observe(t, t, True)
+    states = []
+    guard.localization_state_pub = SimpleNamespace(
+        publish=lambda msg: states.append(json.loads(msg.data)))
+    guard.tick()
+    refresh(100.)
+    guard.tick()
+    guard.publish_localization_state()
+    assert states[-1]['remaining_distance_m'] == 0.
+    assert states[-1]['last_registration_age_s'] == 98.
+    assert readiness[-1] and commands[-1] == .4
+    assert not guard.latched
+
+
+def test_last_position_hint_uses_accepted_capture_pose_and_same_time_odometry(runtime):
+    from rover_navigation.registration_progress import RegistrationProgress
+
+    guard, refresh, _, _, _ = runtime
+    guard.native_localization_only = True
+    progress = guard.registration_progress = RegistrationProgress()
+    for tick in range(180, 201):
+        t = tick/20
+        progress.record_odometry(t, 2*(t-9.), 0., .1*(t-9.))
+    stored = []
+    guard.last_localization_writer = SimpleNamespace(submit=lambda *args: stored.append(args))
+    pose = PoseWithCovarianceStamped()
+    pose.header.frame_id = 'map'
+    pose.header.stamp = ros_time(9.5).to_msg()
+    pose.pose = deepcopy(guard.odom.pose)
+    pose.pose.pose.position.x, pose.pose.pose.position.y = 20., -4.
+    guard.localization_callback(pose)
+    assert len(stored) == 1
+    saved_pose, stamp, _, evidence = stored[0]
+    assert saved_pose == [20., -4., 0., 0., 0., 0.]
+    assert stamp == 9_500_000_000
+    assert evidence['pose_at_capture'] == pytest.approx([1., 0., .05])
+    assert evidence['traveled_during_processing_m'] == pytest.approx(1.)
+    # A candidate/accepted ID alone has no map pose to persist. Nor does a
+    # later drifting current odometry pose replace the last camera observation.
+    guard.odom.pose.pose.position.x = 999.
+    refresh(11.)
+    guard.info_callback(Info(loop_closure_id=464))
+    guard.info_callback(Info())
+    assert len(stored) == 1
+    bad = deepcopy(pose)
+    bad.pose.pose.position.x = float('nan')
+    guard.localization_callback(bad)
+    future = deepcopy(pose)
+    future.header.stamp = ros_time(12.).to_msg()
+    guard.localization_callback(future)
+    assert len(stored) == 1
+
+
 def test_operator_pause_zeroes_output_without_latching_or_losing_readiness(strict_runtime):
     from std_srvs.srv import SetBool
     guard, update, _, readiness, commands = strict_runtime
@@ -908,3 +1016,54 @@ def test_fused_grace_never_accepts_invalid_pose_or_large_covariance(strict_runti
     bad.pose.covariance[35] = .13
     bad.pose.pose.position.x = float('nan')
     assert guard.odometry_reason(bad) == 'invalid_odom_pose_or_covariance'
+
+
+def test_display_position_survives_pause_fcu_unready_and_finished_or_failed_goal(strict_runtime):
+    guard, update, _, _, _ = strict_runtime
+    guard.native_localization_only = guard.native_localization_initialized = True
+    guard.resume_active = False
+    guard.require_externalnav, guard.externalnav_ready = True, False
+    guard.externalnav_at = -float('inf')
+    guard.motion_paused, guard.latched = True, True
+    guard.latch_reason = 'invalid_nav2_path'
+    guard.states = {}
+    update(20.)
+    assert guard.runtime_health_reason() == 'external_navigation_not_ready'
+    assert guard.runtime_health_reason(position_only=True) == ''
+
+
+def test_display_position_requires_new_session_registration_and_live_tracking(strict_runtime):
+    guard, update, transforms, _, _ = strict_runtime
+    guard.native_localization_only = True
+    guard.native_localization_initialized = guard.resume_active = False
+    assert guard.runtime_health_reason(position_only=True) == 'waiting_native_localization'
+    guard.native_localization_initialized = True
+    assert guard.runtime_health_reason(position_only=True) == ''
+    guard.odom_info.lost = True
+    assert guard.runtime_health_reason(position_only=True) == 'visual_odometry_lost'
+    guard.odom_info.lost = False
+    update(20.)
+    transforms['odom', 'base_link'].header.stamp = ros_time(15.).to_msg()
+    assert guard.runtime_health_reason(position_only=True) == 'stale_tf_odom_base_link'
+
+
+def test_position_status_separates_publication_from_registration_time(strict_runtime):
+    import json
+    from rover_navigation.registration_progress import RegistrationProgress
+    guard, update, _, _, _ = strict_runtime
+    guard.native_localization_only = guard.native_localization_initialized = True
+    guard.resume_active = False
+    guard.localization_session_id = 'new-localization-session'
+    guard.registration_progress = RegistrationProgress()
+    guard.registration_progress.observe(2., 3., True)
+    update(20.)
+    states = []
+    guard.localization_state_pub = SimpleNamespace(
+        publish=lambda msg: states.append(json.loads(msg.data)))
+    guard.publish_localization_state()
+    status = states[-1]
+    assert status['session_id'] == 'new-localization-session'
+    assert status['stamp_ns'] == 20_000_000_000 and status['position_valid'] is True
+    assert status['position_reason'] == ''
+    assert status['last_registration_stamp_ns'] == 2_000_000_000
+    assert status['last_registration_processing_delay_s'] == 1.

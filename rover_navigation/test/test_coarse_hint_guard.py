@@ -13,7 +13,7 @@ import pytest
 from rover_navigation.localization_guard_node import LocalizationGuard
 from test_guard_readiness import ros_time
 
-pytest_plugins = ['test_guard_readiness']
+pytest_plugins = ('test_guard_readiness',)
 
 
 def enable(runtime):

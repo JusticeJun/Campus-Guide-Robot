@@ -19,9 +19,11 @@ setup(
             + glob('config/*.rviz')
             + glob('config/*.xml')
             + glob('config/*.sh')
-            + glob('config/*.param'),
+            + glob('config/*.param')
+            + glob('config/*.ini'),
         ),
         (os.path.join('share', package_name, 'behavior_trees'), glob('behavior_trees/*.xml')),
+        (os.path.join('share', package_name, 'native/rtabmap'), glob('native/rtabmap/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -36,6 +38,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'mapping_tracking = rover_navigation.mapping_tracking:main',
             'static_clearance = rover_navigation.static_clearance_node:main',
             'fusion_inputs = rover_navigation.fusion_node:main',
             'front_scan = rover_navigation.lidar_filter_node:main',

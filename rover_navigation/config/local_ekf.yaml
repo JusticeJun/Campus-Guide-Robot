@@ -12,19 +12,48 @@ local_ekf:
     print_diagnostics: true
     reset_on_time_jump: true
     predict_to_current_time: true
-    # Visual results arrive later than scan/gyro; replay a bounded EKF history.
-    smooth_lagged_data: true
-    history_length: 1.5
+    # This filter owns a continuous local frame. Rewinding already-published
+    # history on late VO caused 25-30 cm jumps during acceleration/recovery.
+    # Keep acquisition stamps; integrate measured body velocity without
+    # injecting delayed absolute-pose corrections into the continuous frame.
+    smooth_lagged_data: false
+    history_length: 0.0
     odom0: /localization/visual_measurement
-    odom0_config: [true, true, false, false, false, true, false, false, false, false, false, false, false, false, false]
+    odom0_config: [false, false, false, false, false, false, true, false, false, false, false, true, false, false, false]
     odom0_queue_size: 10
     odom1: /localization/lidar_measurement
-    # Independent VO/LIO trajectories drift apart. Keep visual pose as the
-    # local reference and fuse lidar's measured body velocity, not a second
-    # absolute pose competing for x/y/yaw. Lidar still supports camera loss.
-    odom1_config: [false, false, false, false, false, false, true, true, false, false, false, true, false, false, false]
+    # Both independent trackers supply measured body velocity. Absolute
+    # relocalization belongs to map -> odom, never odom -> base_link.
+    # Either tracker can support motion when the other is unavailable.
+    odom1_config: [false, false, false, false, false, false, true, false, false, false, false, true, false, false, false]
     odom1_queue_size: 15
     imu0: /localization/fcu_gyro
     imu0_config: [false, false, false, false, false, false, false, false, false, false, false, true, false, false, false]
     imu0_queue_size: 30
+    # The rear axle cannot translate sideways during normal rolling. Keep this
+    # model constraint separate from both raw visual/ICP observations.
+    twist0: /localization/lateral_constraint
+    twist0_config: [false, false, false, false, false, false, false, true, false, false, false, false, false, false, false]
+    twist0_queue_size: 10
     use_control: false
+
+    # Motion uncertainty enters primarily through velocity/acceleration. Keep
+    # a small independent position/yaw random walk; the accumulated uncertainty
+    # is preserved for consumers, never clamped to manufacture accuracy.
+    process_noise_covariance: [
+      0.001, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.001, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.06, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.03, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.03, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.001, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.025, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.025, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.04, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0,
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.015
+    ]

@@ -1,6 +1,7 @@
 """Actuator-free mapping with processed RGB-D and a pinned per-map runtime."""
 
 from pathlib import Path
+import os
 import shutil
 import yaml
 
@@ -15,7 +16,7 @@ from launch.actions import (
 )
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import SetRemap
+from launch_ros.actions import Node, SetRemap
 
 from rover_navigation.map_session import read_mapping
 from rover_navigation.rtab_runtime import odometry_node, runtime_environment
@@ -81,7 +82,7 @@ def setup(context):
         'rgbd_topic': '/rtabmap/odom_rgbd_image',
         'map_topic': '/rtabmap/map',
         'gps_topic': '/navigation/unused/gps/fix',
-        'rtabmap_viz': viz,
+        'rtabmap_viz': 'false',  # Mapping owns the GUI configuration below.
         'rviz': 'false',
         # Keep visual odometry responsive while the map builds its dictionary,
         # optimizes loops or compresses new RGB-D observations for storage.
@@ -98,6 +99,41 @@ def setup(context):
         arguments['args'] += registration_arguments()
     sensors = []
     share = Path(get_package_share_directory('rover_navigation'))
+    display = []
+    if viz == 'true':
+        # RTAB-Map writes GUI preferences on exit: never give it the tracked
+        # template or a map's acquisition/localization configuration to modify.
+        gui = Path(os.environ.get('ROS_HOME', str(Path.home() / '.ros'))) / \
+                   'campus_mapping_gui.ini'
+        gui.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(share / 'config/mapping_gui.ini', gui)
+        # The native GUI requires two argv entries: -d and the INI path.
+        # rtabmap_launch passes gui_cfg as one positional entry, which is ignored.
+        display.append(Node(
+            package='rtabmap_viz', executable='rtabmap_viz', name='rtabmap_viz',
+            namespace='rtabmap', output='screen', arguments=['-d', str(gui)],
+            # Prioritize acquisition/VO and the mapping backend over rendering.
+            prefix='nice -n 10',
+            parameters=[{
+                'frame_id': 'base_link', 'odom_frame_id': arguments['odom_frame_id'],
+                'subscribe_depth': False, 'subscribe_rgbd': True,
+                'subscribe_odom_info': False, 'approx_sync': True,
+                # GUI-only RGB-D conversion/rendering cap; mapping and camera
+                # acquisition rates are independent of this setting.
+                'max_odom_update_rate': 5.0,
+                'qos_image': int(config.get('qos_image', config.get('qos', '1'))),
+                'qos_odom': int(config.get('qos_odom', config.get('qos', '1'))),
+                'topic_queue_size': 10, 'sync_queue_size': 10,
+                'odometry_node_name': '/vo/rgbd_odometry' if fused else 'rgbd_odometry',
+            }],
+            # The graph's mapData already contains the occupancy grid/scan data;
+            # display RGB-D without waiting for an additional scan synchronization.
+            remappings=[('rgbd_image', arguments['rgbd_topic'] + '_relay'),
+                        ('odom', '/odom')]))
+        display.append(Node(
+            package='rover_navigation', executable='mapping_tracking', output='screen',
+            parameters=[{'odom_info_topic': '/vo/odom_info_lite' if fused
+                         else '/rtabmap/odom_info_lite'}]))
     for switch, filename, settings in (
         ('start_mavros', 'mavros.launch.py', {'fcu_url': value('fcu_url')}),
         # The just-created/preserved snapshot owns both camera settings and TF.
@@ -120,7 +156,9 @@ def setup(context):
             'Camera/lidar launch owns its mounting TF. No vehicle controller is launched.'
         ),
         *sensors,
-        *(fused_nodes(profile, config) if fused else [odometry_node(profile, config)]),
+        *display,
+        *(fused_nodes(profile, config, camera_auto_reset=False, forward_travel_weighting=False)
+          if fused else [odometry_node(profile, config, camera_auto_reset=False)]),
         GroupAction(
             [
                 *runtime_environment(),

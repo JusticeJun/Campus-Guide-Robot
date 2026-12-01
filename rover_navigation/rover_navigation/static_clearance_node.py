@@ -1,6 +1,5 @@
-"""Buffer only stored obstacles; live scan obstacles keep the smaller footprint."""
+"""Navigation-only map: preserve obstacles and block unmapped ground."""
 
-from array import array
 import math
 
 import cv2
@@ -13,7 +12,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 
 def buffered_cells(data, width, height, resolution, margin):
     """
-    Conservative disk dilation of occupied cells, preserving unknown cells.
+    Repair single-cell gaps, block remaining unknown, then optionally buffer obstacles.
 
     A one-cell guard covers rasterization of the requested radial margin.
     Work is uint8/int8, not a full floating-point distance transform.
@@ -22,16 +21,39 @@ def buffered_cells(data, width, height, resolution, margin):
             or not math.isfinite(resolution) or resolution <= 0
             or not math.isfinite(margin) or margin < 0):
         raise ValueError('Invalid static map geometry or clearance')
-    cells = np.asarray(data, dtype=np.int8).reshape(height, width)
+    source = np.asarray(data, dtype=np.int8).reshape(height, width)
+    cells = source.copy()
+    if resolution <= 0.05 + 1e-9 and width >= 3 and height >= 3:
+        # Single pass on the ORIGINAL map: never grow free space iteratively.
+        # Six free neighbours admit one-cell seams, but not 2x2 holes or
+        # boundaries of broad unknown regions. Any adjacent occupancy vetoes
+        # repair. Use byte-sized images rather than component label maps.
+        # Bound scratch memory on campus-scale maps. Neighbours across every
+        # band boundary are always read from the same untouched input.
+        rows_per_band = 128
+        for row in range(1, height - 1, rows_per_band):
+            end = min(row + rows_per_band, height - 1)
+            interior = source[row:end, 1:-1]
+            free_count = np.zeros(interior.shape, dtype=np.uint8)
+            occupied = np.zeros(interior.shape, dtype=bool)
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dx or dy:
+                        neighbour = source[row + dy:end + dy, 1 + dx:width - 1 + dx]
+                        free_count += neighbour == 0
+                        occupied |= neighbour > 0
+            repair = (interior < 0) & (free_count >= 6) & ~occupied
+            output_interior = cells[row:end, 1:-1]
+            output_interior[repair] = 0
+    cells[cells < 0] = 100  # A horizontal laser ray does not prove traversable ground.
     if margin == 0:
-        return cells.copy()
+        return cells
     radius = math.ceil(margin / resolution - 1e-9) + 1
     yy, xx = np.ogrid[-radius:radius + 1, -radius:radius + 1]
     kernel = (xx * xx + yy * yy <= radius * radius).astype(np.uint8)
     marked = cv2.dilate((cells >= 100).astype(np.uint8), kernel)
-    result = cells.copy()
-    result[(marked != 0) & (cells >= 0)] = 100
-    return result
+    cells[marked != 0] = 100
+    return cells
 
 
 class StaticClearance(Node):
@@ -53,9 +75,10 @@ class StaticClearance(Node):
             return
         output = OccupancyGrid()
         output.header, output.info = msg.header, msg.info
-        output.data = array('b', cells.reshape(-1).tobytes())
+        output.data.frombytes(cells)
         self.publisher.publish(output)
-        self.get_logger().info(f'Stored-obstacle margin ready: {self.margin:.2f} m')
+        self.get_logger().info(
+            f'Known-space navigation map ready; extra obstacle margin: {self.margin:.2f} m')
 
 
 def main(args=None):

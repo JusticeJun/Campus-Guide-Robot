@@ -32,7 +32,7 @@ TEST(LocalizationReady, HaltsSubtreeKeepsOuterGoalAndRestartsWork)
   factory.registerNodeType<Work>("Work");
   auto tree = factory.createTreeFromText(
     "<root main_tree_to_execute='Main'><BehaviorTree ID='Main'>"
-    "<LocalizationReady><Work/></LocalizationReady></BehaviorTree></root>", board);
+    "<LocalizationReady path='{path}'><Work/></LocalizationReady></BehaviorTree></root>", board);
   auto work = dynamic_cast<Work *>(tree.nodes.at(1).get());
   ASSERT_NE(work, nullptr);
   EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::RUNNING);
@@ -49,9 +49,13 @@ TEST(LocalizationReady, HaltsSubtreeKeepsOuterGoalAndRestartsWork)
     };
   publish(true);
   EXPECT_EQ(work->starts, 1);
+  nav_msgs::msg::Path cached;
+  cached.poses.resize(2);
+  board->set("path", cached);
   publish(false);
   EXPECT_EQ(work->halts, 1);
   EXPECT_EQ(work->starts, 1);
+  EXPECT_TRUE(board->get<nav_msgs::msg::Path>("path").poses.empty());
   publish(true);
   EXPECT_EQ(work->starts, 2);
   EXPECT_EQ(board->get<std::string>("goal"), "original_destination");
@@ -62,6 +66,109 @@ TEST(LocalizationReady, HaltsSubtreeKeepsOuterGoalAndRestartsWork)
 
 #include <fstream>
 #include <sstream>
+
+// Use Nav2's real pipeline with the production replanning subtree. Sensor and
+// action results are controlled independently: a distant global obstruction is
+// not equivalent to the local controller reporting an unsafe swept arc.
+class PendingPlan : public BT::StatefulActionNode {
+public:
+  using BT::StatefulActionNode::StatefulActionNode;
+  static BT::PortsList providedPorts() {
+    return {BT::InputPort<geometry_msgs::msg::PoseStamped>("goal"),
+      BT::InputPort<std::string>("planner_id"), BT::OutputPort<nav_msgs::msg::Path>("path")};
+  }
+  BT::NodeStatus onStart() override {return onRunning();}
+  BT::NodeStatus onRunning() override {
+    auto state=config().blackboard->get<std::string>("plan_result");
+    if(state=="pending") {return BT::NodeStatus::RUNNING;}
+    if(state=="failed") {return BT::NodeStatus::FAILURE;}
+    nav_msgs::msg::Path path;path.header.frame_id="map";
+    path.poses.push_back(getInput<geometry_msgs::msg::PoseStamped>("goal").value());
+    setOutput("path",path);return BT::NodeStatus::SUCCESS;
+  }
+  void onHalted() override {}
+};
+
+class TrackingAction : public BT::StatefulActionNode {
+public:
+  using BT::StatefulActionNode::StatefulActionNode;
+  static BT::PortsList providedPorts() {
+    return {BT::InputPort<nav_msgs::msg::Path>("path"),
+      BT::InputPort<std::string>("controller_id"), BT::InputPort<std::string>("goal_checker_id")};
+  }
+  BT::NodeStatus onStart() override {++starts;return onRunning();}
+  BT::NodeStatus onRunning() override {
+    ++ticks;
+    return config().blackboard->get<bool>("local_collision") ?
+      BT::NodeStatus::FAILURE : BT::NodeStatus::RUNNING;
+  }
+  void onHalted() override {++halts;}
+  int starts{0},ticks{0},halts{0};
+};
+
+class EveryTick : public BT::DecoratorNode {
+public:
+  using BT::DecoratorNode::DecoratorNode;
+  static BT::PortsList providedPorts() {return {BT::InputPort<double>("hz")};}
+  BT::NodeStatus tick() override {return child_node_->executeTick();}
+};
+
+TEST(ReplanningPipeline, DistantObstructionDoesNotHaltButLocalCollisionStillDoes)
+{
+  BT::BehaviorTreeFactory factory;
+  factory.registerFromPlugin("libnav2_pipeline_sequence_bt_node.so");
+  factory.registerNodeType<EveryTick>("RateController");
+  factory.registerNodeType<PendingPlan>("ComputePathToPose");
+  factory.registerNodeType<TrackingAction>("FollowPath");
+  factory.registerNodeType<PathGoalMatches>("PathGoalMatches");
+  factory.registerNodeType<SelectEfficientPath>("SelectEfficientPath");
+  factory.registerSimpleCondition("PathTracksRobot", [](BT::TreeNode &) {
+    return BT::NodeStatus::SUCCESS;
+  }, {BT::InputPort<nav_msgs::msg::Path>("path")});
+  factory.registerSimpleCondition("PathExpiringTimer", [](BT::TreeNode &) {
+    return BT::NodeStatus::FAILURE;
+  }, {BT::InputPort<nav_msgs::msg::Path>("path"), BT::InputPort<double>("seconds")});
+  factory.registerSimpleCondition("IsPathValid", [](BT::TreeNode & node) {
+    return node.config().blackboard->get<bool>("global_path_valid") ?
+      BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+  }, {BT::InputPort<nav_msgs::msg::Path>("path"), BT::InputPort<int>("server_timeout")});
+  // Register the legacy node too, so restoring it makes this test fail on
+  // behavior rather than merely on an unregistered XML tag.
+  factory.registerNodeType<YieldToObstacle>("YieldToObstacle");
+  auto board=BT::Blackboard::create();
+  geometry_msgs::msg::PoseStamped goal;goal.header.frame_id="map";
+  goal.pose.position.x=8.;goal.pose.orientation.w=1.;board->set("goal",goal);
+  board->set("plan_result",std::string("success"));
+  board->set("global_path_valid",true);board->set("local_collision",false);
+  std::ifstream stream(LIDAR_TREE_PATH);std::stringstream buffer;buffer<<stream.rdbuf();
+  auto xml=buffer.str();auto begin=xml.find("<PipelineSequence");
+  auto end=xml.find("</PipelineSequence>",begin)+19;
+  auto tree=factory.createTreeFromText(
+    "<root main_tree_to_execute='Test'><BehaviorTree ID='Test'>"+
+    xml.substr(begin,end-begin)+"</BehaviorTree></root>",board);
+  TrackingAction * controller=nullptr;
+  for(auto & node:tree.nodes) {
+    if(auto action=dynamic_cast<TrackingAction *>(node.get())) {controller=action;}
+  }
+  ASSERT_NE(controller,nullptr);
+  ASSERT_EQ(tree.tickRoot(),BT::NodeStatus::RUNNING);
+  ASSERT_EQ(controller->starts,1);
+  board->set("global_path_valid",false);board->set("plan_result",std::string("pending"));
+  for(int i=0;i<30;++i) {ASSERT_EQ(tree.tickRoot(),BT::NodeStatus::RUNNING);}
+  EXPECT_EQ(controller->starts,1);EXPECT_EQ(controller->halts,0);
+  EXPECT_EQ(controller->ticks,31);
+  board->set("local_collision",true);
+  EXPECT_EQ(tree.tickRoot(),BT::NodeStatus::FAILURE);
+  // Restart under safe local conditions, then fail a pending replan. An
+  // invalid old route must not be accepted as a fallback after that failure.
+  board->set("local_collision",false);board->set("plan_result",std::string("success"));
+  ASSERT_EQ(tree.tickRoot(),BT::NodeStatus::RUNNING);
+  board->set("plan_result",std::string("pending"));
+  ASSERT_EQ(tree.tickRoot(),BT::NodeStatus::RUNNING);
+  board->set("plan_result",std::string("failed"));
+  EXPECT_EQ(tree.tickRoot(),BT::NodeStatus::FAILURE);
+  EXPECT_EQ(controller->halts,1);
+}
 
 class ReplanTest : public ::testing::Test
 {
@@ -75,6 +182,9 @@ protected:
     goal.pose.orientation.w = 1.0;
     board->set("goal", goal);
     factory.registerNodeType<PathGoalMatches>("PathGoalMatches");
+    factory.registerSimpleCondition("PathTracksRobot", [this](BT::TreeNode &) {
+      return path_connected ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+    }, {BT::InputPort<std::string>("path")});
     factory.registerSimpleAction("SelectEfficientPath", [](BT::TreeNode & node) {
       std::string path; node.getInput("candidate", path); node.setOutput("selected", path);
       return BT::NodeStatus::SUCCESS;
@@ -103,12 +213,18 @@ protected:
     auto xml = buffer.str();
     const auto begin = xml.find("<Fallback name=\"ReplanOrKeepValid\">");
     ASSERT_NE(begin, std::string::npos);
-    const auto end = xml.rfind("</Fallback>") + std::string("</Fallback>").size();
+    // Extract this fallback only, even when enclosed by a reuse gate.
+    size_t end=begin, depth=0;
+    do {
+      auto open=xml.find("<Fallback", end), close=xml.find("</Fallback>", end);
+      if(open!=std::string::npos && open<close) {++depth;end=open+9;}
+      else {--depth;end=close+11;}
+    } while(depth>0);
     tree = factory.createTreeFromText(
       "<root main_tree_to_execute='Test'><BehaviorTree ID='Test'>" +
       xml.substr(begin, end - begin) + "</BehaviorTree></root>", board);
   }
-  bool plan_ok{true}, path_valid{true}, change_goal_during_plan{false};
+  bool plan_ok{true}, path_valid{true}, path_connected{true}, change_goal_during_plan{false};
   int validation_calls{0};
   BT::Blackboard::Ptr board;
   BT::BehaviorTreeFactory factory;
@@ -144,6 +260,46 @@ TEST_F(ReplanTest, NewGoalYawCannotReuseOldPath)
   plan_ok = false;
   EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::FAILURE);
   EXPECT_EQ(validation_calls, 0);
+}
+
+TEST_F(ReplanTest, FailedReplanCannotReuseDisconnectedPath)
+{
+  ASSERT_EQ(tree.tickRoot(), BT::NodeStatus::SUCCESS);
+  plan_ok = false;
+  path_connected = false;
+  EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::FAILURE);
+}
+
+TEST(PathTracking, EarlyReplanKeepsSmallOffsetsAndDoesNotSkipReverseSegment)
+{
+  nav_msgs::msg::Path path; path.header.frame_id="map";
+  for(auto xy : {std::pair<double,double>{0.,0.},{1.,0.},{0.,.5},{2.,.5}}) {
+    geometry_msgs::msg::PoseStamped p;p.pose.orientation.w=1.;
+    p.pose.position.x=xy.first;p.pose.position.y=xy.second;path.poses.push_back(p);
+  }
+  geometry_msgs::msg::PoseStamped robot;robot.header.frame_id="map";
+  robot.pose.position.y=.3;
+  EXPECT_TRUE(pathTracksPose(path,robot));
+  robot.pose.position.y=.5;
+  EXPECT_FALSE(pathTracksPose(path,robot));
+  robot.header.frame_id="odom";
+  EXPECT_FALSE(pathTracksPose(path,robot));
+}
+
+TEST(PathTracking, WaypointOrderAndHeadingMustMatch)
+{
+  BT::BehaviorTreeFactory factory;factory.registerNodeType<PathGoalsMatch>("PathGoalsMatch");
+  auto board=BT::Blackboard::create();
+  std::vector<geometry_msgs::msg::PoseStamped> goals(2);
+  goals[0].header.frame_id=goals[1].header.frame_id="map";
+  goals[1].pose.position.x=2.;board->set("goals",goals);board->set("cached",goals);
+  auto tree=factory.createTreeFromText(
+    "<root main_tree_to_execute='Main'><BehaviorTree ID='Main'>"
+    "<PathGoalsMatch goals='{goals}' path_goals='{cached}'/>"
+    "</BehaviorTree></root>",board);
+  EXPECT_EQ(tree.tickRoot(),BT::NodeStatus::SUCCESS);
+  std::reverse(goals.begin(),goals.end());board->set("goals",goals);
+  EXPECT_EQ(tree.tickRoot(),BT::NodeStatus::FAILURE);
 }
 
 TEST_F(ReplanTest, GoalChangedDuringPlanningCannotCommitOldResult)
@@ -189,6 +345,13 @@ TEST(PathSelection, KeepsSimilarPathAndAdoptsSubstantialRemainingImprovement)
   board->set("candidate", path({{0,0},{-1,0},{0,0},{10,0}}));
   tree.tickRoot();
   EXPECT_EQ(board->get<nav_msgs::msg::Path>("selected"), old);
+  // A meaningful shortcut with one reverse leg should beat a large forward
+  // detour (cost 8 vs ~9.3), while still paying for the gear transition.
+  board->set("current", path({{0,0},{2,4.2},{4,0}}));
+  auto manoeuvre = path({{0,0},{-1,0},{4,0}});
+  board->set("candidate", manoeuvre);
+  tree.tickRoot();
+  EXPECT_EQ(board->get<nav_msgs::msg::Path>("selected"), manoeuvre);
   board->set("candidate", direct);
   old = path({{-10,0},{0,0},{5,0},{10,0}});
   board->set("current", old);
@@ -293,4 +456,105 @@ TEST(OperatorPause, PreservesOuterGoalWhileControllerIsHalted)
   EXPECT_EQ(board->get<std::string>("goal"),"same_destination");
   tree.haltTree(); EXPECT_EQ(work->halts,2);
   rclcpp::shutdown();
+}
+
+TEST(Recovery, InvalidatesFailedPathButPreservesOuterGoal)
+{
+  BT::BehaviorTreeFactory factory;
+  factory.registerNodeType<InvalidateCurrentPath>("InvalidateCurrentPath");
+  auto board=BT::Blackboard::create();
+  geometry_msgs::msg::PoseStamped goal;goal.header.frame_id="map";goal.pose.position.x=8.;
+  board->set("goal",goal);board->set("path_goal",goal);
+  nav_msgs::msg::Path path;path.poses.push_back(goal);board->set("path",path);
+  auto tree=factory.createTreeFromText(
+    "<root main_tree_to_execute='Main'><BehaviorTree ID='Main'>"
+    "<InvalidateCurrentPath path='{path}' path_goal='{path_goal}'/>"
+    "</BehaviorTree></root>",board);
+  EXPECT_EQ(tree.tickRoot(),BT::NodeStatus::SUCCESS);
+  EXPECT_TRUE(board->get<nav_msgs::msg::Path>("path").poses.empty());
+  EXPECT_TRUE(board->get<geometry_msgs::msg::PoseStamped>("path_goal").header.frame_id.empty());
+  EXPECT_EQ(board->get<geometry_msgs::msg::PoseStamped>("goal"),goal);
+}
+
+TEST(Recovery, FieldRunAndPersistentBlockage)
+{
+  // Measured odometry at each controller rejection in the cafe run.
+  const double points[][2] = {{2.12,1.59},{2.18,1.87},{2.21,3.34},{3.14,12.63},
+                              {3.21,14.29},{3.21,14.29},{3.21,14.29}};
+  RecoveryBudget budget;
+  for (const auto & point : points) {
+    EXPECT_TRUE(budget.consume(std::hypot(-58.44-point[0],47.65-point[1]),6));
+  }
+  // With no further progress, repeated failures still exhaust this budget.
+  for (int i=0; i<6; ++i) {budget.consume(100.,6);}
+  EXPECT_FALSE(budget.consume(100.,6));
+  EXPECT_FALSE(budget.consume(std::numeric_limits<double>::infinity(),6));
+  RecoveryBudget stationary;
+  for (int i=0; i<6; ++i) {EXPECT_TRUE(stationary.consume(40.+(i%2)*.3,6));}
+  EXPECT_FALSE(stationary.consume(40.,6));
+}
+
+TEST(Recovery, RerunsPlannerAfterWaitAndStopsAtUnclearedBlockage)
+{
+  auto board = BT::Blackboard::create();
+  auto clock = std::make_shared<rclcpp::Clock>(RCL_SYSTEM_TIME);
+  auto tf = std::make_shared<tf2_ros::Buffer>(clock);
+  geometry_msgs::msg::TransformStamped robot;
+  robot.header.frame_id = "map";
+  robot.child_frame_id = "base_link";
+  robot.transform.rotation.w = 1.;
+  ASSERT_TRUE(tf->setTransform(robot, "field_replay", true));
+  geometry_msgs::msg::PoseStamped goal;
+  goal.header.frame_id = "map";
+  goal.pose.position.x = 20.;
+  board->set("tf_buffer", tf);
+  board->set("goal", goal);
+  BT::BehaviorTreeFactory factory;
+  factory.registerNodeType<RecoverWithProgress>("RecoverWithProgress");
+  int waits = 0;
+  factory.registerSimpleCondition("Blocked", [](BT::TreeNode &) {return BT::NodeStatus::FAILURE;});
+  factory.registerSimpleAction("Replan", [&](BT::TreeNode &) {++waits;return BT::NodeStatus::SUCCESS;});
+  auto tree = factory.createTreeFromText(
+    "<root main_tree_to_execute='Main'><BehaviorTree ID='Main'>"
+    "<RecoverWithProgress goal='{goal}' number_of_retries='2'><Blocked/><Replan/>"
+    "</RecoverWithProgress></BehaviorTree></root>", board);
+  for (int tick=0; tick<4; ++tick) {ASSERT_EQ(tree.tickRoot(), BT::NodeStatus::RUNNING);}
+  EXPECT_EQ(waits, 2);
+  robot.transform.translation.x = 3.;
+  ASSERT_TRUE(tf->setTransform(robot, "field_replay", true));
+  for (int tick=0; tick<4; ++tick) {ASSERT_EQ(tree.tickRoot(), BT::NodeStatus::RUNNING);}
+  EXPECT_EQ(waits, 4);
+  EXPECT_EQ(tree.tickRoot(), BT::NodeStatus::FAILURE);
+}
+
+TEST(TransitGuide, RetiresOffsetApproachButKeepsObservationSuffix)
+{
+  geometry_msgs::msg::PoseStamped robot;
+  robot.header.frame_id = "map";
+  robot.pose.position.x = -0.98;
+  robot.pose.position.y = 4.18;
+  auto guide = robot;
+  guide.pose.position.x = -.75;
+  guide.pose.position.y = 3.86;
+  Waypoints goals{guide, guide};
+  trimTransitGuides(goals, 1, robot);
+  ASSERT_EQ(goals.size(), 1u);
+  trimTransitGuides(goals, 1, robot);
+  EXPECT_EQ(goals.size(), 1u);
+}
+
+TEST(TransitGuide, LiveCandidateRejectsLongReverseBeforeNextGuide)
+{
+  nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
+  geometry_msgs::msg::PoseStamped point;
+  point.header = path.header;
+  point.pose.orientation.w = 1.0;
+  path.poses.push_back(point);
+  point.pose.position.x = -2.0;
+  path.poses.push_back(point);
+  EXPECT_TRUE(shortReverseToGuide(path, point, 2.0));
+  point.pose.position.x = -2.3;
+  path.poses.push_back(point);
+  EXPECT_FALSE(shortReverseToGuide(path, point, 2.0));
 }

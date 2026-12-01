@@ -16,6 +16,53 @@ from launch.utilities import perform_substitutions
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize('sensors', ['rgbd', 'rgbd_lidar'])
+@pytest.mark.parametrize('resume', [False, True])
+def test_mapping_disables_camera_auto_reset_even_with_pinned_override(tmp_path, sensors, resume):
+    directory = tmp_path / 'map'
+    runtime = yaml.safe_load((ROOT / 'config/rtab_runtime.yaml').read_text())
+    runtime['sensor_mode'] = sensors
+    runtime['rtabmap']['odom_args'] += ' --Odom/ResetCountdown 10'
+    runtime['rtabmap']['odom_args'] += ' --Odom/FillInfoData true'
+    source = tmp_path / 'runtime.yaml'
+    if resume:
+        directory.mkdir()
+        (directory / 'rtabmap.db').write_bytes(b'preserved fixture')
+        source = directory / 'localization.yaml'
+    source.write_text(yaml.safe_dump(runtime))
+    before = source.read_bytes()
+    result, commands = expand(directory, runtime_file=str(source), sensors=sensors,
+                              **{'continue': str(resume).lower()})
+    assert result == 0
+    vo = next(c for c in commands if Path(c[0]).name == 'rgbd_odometry')
+    resets = [vo[i+1] for i, arg in enumerate(vo) if arg == '--Odom/ResetCountdown']
+    assert resets == ['0']
+    filled = [vo[i+1] for i, arg in enumerate(vo) if arg == '--Odom/FillInfoData']
+    assert filled == ['true', 'false']
+    assert source.read_bytes() == before
+
+
+@pytest.mark.parametrize('sensors,topic', [('rgbd', '/rtabmap/odom_info_lite'),
+                                           ('rgbd_lidar', '/vo/odom_info_lite')])
+def test_mapping_display_uses_camera_health_and_private_2d_layout(
+    tmp_path, monkeypatch, sensors, topic
+):
+    monkeypatch.setenv('ROS_HOME', str(tmp_path / 'ros'))
+    result, commands = expand(tmp_path / 'map', sensors=sensors, rtabmap_viz='true')
+    assert result == 0
+    gui = next(c for c in commands if Path(c[0]).name == 'rtabmap_viz')
+    private = tmp_path / 'ros/campus_mapping_gui.ini'
+    assert gui[gui.index('-d') + 1] == str(private)
+    assert private.read_bytes() == (ROOT / 'config/mapping_gui.ini').read_bytes()
+    indicator = next(c for c in commands if Path(c[0]).name == 'mapping_tracking')
+    params = {}
+    for i, arg in enumerate(indicator):
+        if arg == '--params-file':
+            for entry in yaml.safe_load(Path(indicator[i+1]).read_text()).values():
+                params.update(entry.get('ros__parameters', {}))
+    assert params['odom_info_topic'] == topic
+
+
 @pytest.mark.parametrize('resume', [False, True])
 def test_integrated_mapping_starts_each_sensor_and_tf_once(tmp_path, resume):
     directory = tmp_path / 'integrated'
@@ -35,6 +82,10 @@ def test_integrated_mapping_starts_each_sensor_and_tf_once(tmp_path, resume):
     for name in ('mavros_node', 'realsense2_camera_node', 'rplidar_node',
                  'imu_filter_madgwick_node', 'front_scan'):
         assert names.count(name) == 1
+    fusion = next(cmd for cmd in commands if Path(cmd[0]).name == 'fusion_inputs')
+    params_file = Path(fusion[fusion.index('--params-file') + 1])
+    node_params = next(iter(yaml.safe_load(params_file.read_text()).values()))
+    assert node_params['ros__parameters']['forward_travel_weighting'] is False
     transforms = [c for c in commands if Path(c[0]).name == 'static_transform_publisher']
     assert len(transforms) == 2
     children = {c[c.index('--child-frame-id') + 1]: c for c in transforms}
@@ -139,7 +190,10 @@ def test_lidar_mapping_pins_mode_and_continues_with_same_sensor_graph(tmp_path):
     assert result == 0
     rtab = next(c for c in commands if Path(c[0]).name == 'rtabmap')
     assert 'scan:=/scan_front' in rtab
-    assert '--Reg/Strategy 2' in ' '.join(rtab)
+    assert '--Reg/Strategy 0' in ' '.join(rtab)
+    assert '--RGBD/ProximityPathMaxNeighbors 10' in ' '.join(rtab)
+    assert '--Grid/Sensor 2' in ' '.join(rtab)
+    assert '--Icp/CorrespondenceRatio 0.2' in ' '.join(rtab)
     result, commands = expand(directory, **{'continue': 'true', 'sensors': 'rgbd'})
     assert result != 0 and not commands
 

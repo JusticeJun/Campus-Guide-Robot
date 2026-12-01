@@ -1,14 +1,69 @@
-<!-- Replanning tree without spin or other differential-drive recovery motion. -->
+<!-- Preserve approved waypoint order while reusing a valid, connected path. -->
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
-    <PipelineSequence name="NavigateWithReplanning">
-      <RateController hz="0.333">
-        <ReactiveSequence>
-          <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="1.5"/>
-          <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
-        </ReactiveSequence>
-      </RateController>
-      <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="goal_checker"/>
-    </PipelineSequence>
+    <OperatorPause>
+    <LocalizationReady path="{path}">
+        <RecoveryNode number_of_retries="6" name="WaitAndReplanWaypoints">
+          <PipelineSequence name="NavigateWithReplanning">
+            <!-- Keep recording passage while a multi-leg planning action is still running. -->
+            <Sequence name="TrackWaypointPassage">
+              <SetBlackboard output_key="goals_before_passage" value="{goals}"/>
+              <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="1.5"/>
+              <Fallback>
+                <PathGoalsMatch goals="{goals}" path_goals="{goals_before_passage}"/>
+                <!-- A tracked route still serves its remaining suffix. A newly
+                     submitted goal list must independently establish ownership. -->
+                <Sequence>
+                  <PathGoalsMatch goals="{goals_before_passage}" path_goals="{path_goals}"/>
+                  <SetBlackboard output_key="path_goals" value="{goals}"/>
+                </Sequence>
+                <AlwaysSuccess/>
+              </Fallback>
+            </Sequence>
+            <RateController hz="2.0">
+              <Sequence>
+                <Fallback>
+                  <Sequence>
+                    <PathGoalsMatch goals="{goals}" path_goals="{path_goals}"/>
+                    <PathTracksRobot path="{path}"/>
+                    <Inverter><PathExpiringTimer seconds="5.0" path="{candidate_path}"/></Inverter>
+                    <IsPathValid path="{path}" server_timeout="500"/>
+                  </Sequence>
+                  <Fallback>
+                    <Sequence>
+                      <SetBlackboard output_key="planning_goals" value="{goals}"/>
+                      <ComputePathThroughPoses goals="{planning_goals}" path="{candidate_path}" planner_id="GridBased"/>
+                      <PathGoalsMatch goals="{goals}" path_goals="{planning_goals}"/>
+                      <!-- A full waypoint search can finish well after the rover has moved. -->
+                      <PathTracksRobot path="{candidate_path}"/>
+                      <Fallback>
+                        <Sequence>
+                          <PathGoalsMatch goals="{goals}" path_goals="{path_goals}"/>
+                          <PathTracksRobot path="{path}"/>
+                          <IsPathValid path="{path}" server_timeout="500"/>
+                          <SelectEfficientPath candidate="{candidate_path}" current="{path}" selected="{path}"/>
+                        </Sequence>
+                        <SetBlackboard output_key="path" value="{candidate_path}"/>
+                      </Fallback>
+                      <SetBlackboard output_key="path_goals" value="{planning_goals}"/>
+                    </Sequence>
+                    <Sequence>
+                      <PathGoalsMatch goals="{goals}" path_goals="{path_goals}"/>
+                      <PathTracksRobot path="{path}"/>
+                      <IsPathValid path="{path}" server_timeout="500"/>
+                    </Sequence>
+                  </Fallback>
+                </Fallback>
+              </Sequence>
+            </RateController>
+            <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="goal_checker"/>
+          </PipelineSequence>
+          <Sequence>
+            <Wait wait_duration="1.0"/>
+            <InvalidateCurrentPath path="{path}" path_goal="{unused_path_goal}"/>
+          </Sequence>
+        </RecoveryNode>
+      </LocalizationReady>
+    </OperatorPause>
   </BehaviorTree>
 </root>

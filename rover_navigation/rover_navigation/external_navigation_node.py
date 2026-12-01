@@ -1,5 +1,6 @@
 """Opt-in RTAB ExternalNav bridge; preview never reaches the flight controller."""
 
+from collections import deque
 import fcntl
 import json
 from pathlib import Path
@@ -18,10 +19,11 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rtabmap_msgs.msg import OdomInfo
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, String, UInt8
 from std_srvs.srv import Trigger
 
 from rover_navigation.external_navigation import (
+    DriveState,
     FCU_PROFILE,
     StreamHealth,
     convert_odometry,
@@ -29,6 +31,12 @@ from rover_navigation.external_navigation import (
     ros_mavlink,
     stamp_seconds,
 )
+
+
+FCU_ESTIMATOR_REPORT_TIMEOUT_S = 5.0
+FCU_VELOCITY_TIMEOUT_S = 1.0
+FCU_FEEDBACK_RECOVERY_S = 5.0
+MAX_FUTURE_WAIT_S = 0.20
 
 
 class ExternalNavigation(Node):
@@ -45,11 +53,13 @@ class ExternalNavigation(Node):
             'minimum_ready_rate_hz': 4.0,
             'max_sample_age_s': 0.6,
             'max_odometry_gap_s': 0.6,
+            'integrated_pose': False,
             'reset_file': str(Path.home() / 'ros2_ws/.cache/external_navigation/reset'),
         }
         for name, value in defaults.items():
             self.declare_parameter(name, value)
         self.transmit = self.get_parameter('transmit').value
+        self.integrated_pose = self.get_parameter('integrated_pose').value
         self.offset = self.get_parameter('base_to_fcu_m').value
         if self.transmit and not self.get_parameter('mounting_reviewed').value:
             raise ValueError('review FCU mounting before enabling transmission')
@@ -82,12 +92,15 @@ class ExternalNavigation(Node):
         )
         self.output = self.create_publisher(Mavlink, topic, qos_profile_sensor_data)
         self.ready_pub = self.create_publisher(Bool, '/external_navigation/ready', 1)
+        self.drive_state_pub = self.create_publisher(UInt8, '/external_navigation/drive_state', 1)
         self.status_pub = self.create_publisher(String, '/external_navigation/status', 1)
         self.health = StreamHealth(
             max_sample_age_s=self.get_parameter('max_sample_age_s').value,
             max_gap_s=self.get_parameter('max_odometry_gap_s').value,
         )
         self.pending_odom, self.pending_info = {}, {}
+        self.deferred = deque()
+        self.future_samples_dropped = 0
         self.state = self.estimator = self.velocity = None
         self.state_at = self.estimator_at = self.velocity_at = -float('inf')
         self.disarmed_seen = self.sent = False
@@ -105,6 +118,7 @@ class ExternalNavigation(Node):
         self.next_poll = 0.0
         self.request_at = 0.0
         self.feedback_since = None
+        self.feedback_pause_deadline = None
         self.operational = False
         self.last_status = ''
         self.speed_error = None
@@ -210,8 +224,10 @@ class ExternalNavigation(Node):
         """Stop bad estimates; allow a disarmed startup interruption to recover."""
         if self.sent and ('discontinuity' in reason or 'timestamp reset' in reason):
             self.coordinate_fault = True
+        self.deferred.clear()
         self.health.reject(reason)
         self.feedback_since = None
+        self.feedback_pause_deadline = None
         self.operational = False
         if self.sent:
             disarmed = bool(
@@ -225,7 +241,7 @@ class ExternalNavigation(Node):
                 self.auto_recoverable and disarmed and not self.coordinate_fault
             )
             self.fault = reason
-        self.ready_pub.publish(Bool(data=False))
+        self.publish_drive_state(DriveState.UNAVAILABLE)
 
     def reinitialize(self, request, response):
         """Explicit disarmed new-session recovery; never invoked automatically."""
@@ -279,6 +295,7 @@ class ExternalNavigation(Node):
             self.sent = False
             self.last_packet_at = None
             self.coordinate_fault = False
+            self.deferred.clear()
             self.pending_odom.clear()
             self.pending_info.clear()
             self.health.last = None
@@ -286,8 +303,9 @@ class ExternalNavigation(Node):
         self.fault = ''
         self.auto_recoverable = False
         self.feedback_since = None
+        self.feedback_pause_deadline = None
         self.operational = False
-        self.ready_pub.publish(Bool(data=False))
+        self.publish_drive_state(DriveState.UNAVAILABLE)
         response.message = (
             'ExternalNav input recovered; wait for FCU readiness, then acknowledge '
             'the navigation stop and submit a NEW goal.'
@@ -302,6 +320,7 @@ class ExternalNavigation(Node):
     def on_info(self, msg):
         """Invalid samples never transmit; brief loss uses the existing gap limit."""
         if msg.lost:
+            self.deferred.clear()
             self.tracking_loss()
         self.pending_info[stamp_seconds(msg.header.stamp)] = msg
         self.process_pair(stamp_seconds(msg.header.stamp))
@@ -328,25 +347,52 @@ class ExternalNavigation(Node):
             self.tracking_loss()
             return
         try:
-            estimate = convert_odometry(odom, self.offset)
+            estimate = convert_odometry(odom, self.offset, getattr(self, 'integrated_pose', False))
             now_ros = self.get_clock().now().nanoseconds / 1e9
             if now_ros - estimate.stamp > self.health.max_sample_age_s:
                 # Drop just this late measurement. The independent valid-input
                 # watchdog stops driving if no timely replacement arrives.
                 self.stale_samples_dropped += 1
                 return
-            # Once transmitting, a timestamp gap must not be silently restarted.
-            if (
-                self.sent
-                and not self.fault
-                and self.health.last
-                and stamp - self.health.last.stamp > self.health.max_gap_s
-            ):
-                raise ValueError('odometry gap after transmission')
-            self.health.accept(estimate, now_ros, now)
+            if estimate.stamp - now_ros > MAX_FUTURE_WAIT_S:
+                self.future_samples_dropped += 1
+                return
+            if self.deferred and stamp <= self.deferred[-1][0].stamp:
+                raise ValueError('odometry timestamp reset or reordered sample')
+            self.deferred.append((estimate, odom.header.stamp, now))
         except ValueError as error:
             self.fail(str(error))
             return
+        self.release_due()
+
+    def release_due(self):
+        """Use acquisition stamps for packets and original receipt times for the watchdog."""
+        now = time.monotonic()
+        now_ros = self.get_clock().now().nanoseconds / 1e9
+        while self.deferred:
+            estimate, header_stamp, received = self.deferred[0]
+            age = now_ros - estimate.stamp
+            if (
+                now - received > min(self.health.max_gap_s, self.health.max_sample_age_s)
+                or age > self.health.max_sample_age_s
+            ):
+                self.deferred.popleft()
+                self.stale_samples_dropped += 1
+                continue
+            if age < 0:
+                return
+            self.deferred.popleft()
+            try:
+                if (self.sent and not self.fault and self.health.last and
+                        estimate.stamp - self.health.last.stamp > self.health.max_gap_s):
+                    raise ValueError('odometry gap after transmission')
+                self.health.accept(estimate, now_ros, received)
+            except ValueError as error:
+                self.fail(str(error))
+                return
+            self.publish_estimate(estimate, header_stamp, now)
+
+    def publish_estimate(self, estimate, header_stamp, now):
         if self.transmit:
             # A disarmed transient startup failure must not starve the FCU of
             # subsequent valid measurements while the readiness window refills.
@@ -355,7 +401,7 @@ class ExternalNavigation(Node):
         elif self.fault:
             return
         packet = ros_mavlink(mavlink_packet(estimate, self.codec, self.reset_counter))
-        packet.header.stamp = odom.header.stamp
+        packet.header.stamp = header_stamp
         self.output.publish(packet)
         self.sent = self.sent or self.transmit
         if self.transmit:
@@ -384,11 +430,27 @@ class ExternalNavigation(Node):
         )
 
     def feedback_reason(self, now):
-        """Require estimator health and fresh velocity; report speed differences only."""
+        """Require fresh plausible FCU motion, even before estimator flags fail."""
         e, v = self.estimator, self.velocity
-        if e is None or now - self.estimator_at > 1.5:
-            return 'waiting for fresh FCU estimator status'
-        if not (
+        # Never leave an old comparison looking current while fresh FCU
+        # estimates continue diverging or the feedback stream disappears.
+        self.speed_error = None
+        velocity_late = v is None or now - self.velocity_at > FCU_VELOCITY_TIMEOUT_S
+        if not velocity_late:
+            age = self.get_clock().now().nanoseconds / 1e9 - stamp_seconds(v.header.stamp)
+            if v.header.frame_id != 'base_link' or age < - \
+                    0.05 or stamp_seconds(v.header.stamp) <= 0:
+                return 'invalid FCU velocity frame or timestamp'
+            vector = np.array([v.twist.linear.x, -v.twist.linear.y, -v.twist.linear.z])
+            if not np.isfinite(vector).all():
+                return 'non-finite FCU velocity'
+            velocity_late = age > FCU_VELOCITY_TIMEOUT_S
+            if not velocity_late and self.health.last is not None:
+                self.speed_error = float(np.linalg.norm(
+                    vector[:2] - self.health.last.velocity[:2]))
+            if np.linalg.norm(vector[:2]) > 1.5:
+                return 'FCU velocity exceeds low-speed rover envelope'
+        if e is not None and not (
             e.attitude_status_flag
             and e.velocity_horiz_status_flag
             and (e.pos_horiz_rel_status_flag or e.pos_horiz_abs_status_flag)
@@ -396,17 +458,10 @@ class ExternalNavigation(Node):
             and not e.accel_error_status_flag
         ):
             return 'FCU EKF not ready (check origin and ExternalNav fusion)'
-        if v is None or now - self.velocity_at > 1.0:
+        if velocity_late:
             return 'waiting for FCU body velocity'
-        age = self.get_clock().now().nanoseconds / 1e9 - stamp_seconds(v.header.stamp)
-        if v.header.frame_id != 'base_link' or not -0.05 <= age <= 1.0:
-            return 'invalid FCU velocity frame or timestamp'
-        vector = np.array([v.twist.linear.x, -v.twist.linear.y, -v.twist.linear.z])
-        if not np.isfinite(vector).all():
-            return 'non-finite FCU velocity'
-        # Delay and covariance differ across estimators. Report this comparison,
-        # but do not stop a healthy EKF on one arbitrary speed-error threshold.
-        self.speed_error = float(np.linalg.norm(vector[:2] - self.health.last.velocity[:2]))
+        if e is None or now - self.estimator_at > FCU_ESTIMATOR_REPORT_TIMEOUT_S:
+            return 'waiting for fresh FCU estimator status'
         return ''
 
     def audit_parameters(self, now):
@@ -469,9 +524,14 @@ class ExternalNavigation(Node):
                 GetParameters.Request(names=list(FCU_PROFILE))
             )
 
+    def publish_drive_state(self, state):
+        self.drive_state_pub.publish(UInt8(data=int(state)))
+        self.ready_pub.publish(Bool(data=state == DriveState.READY))
+
     def tick(self):
         """Publish fail-closed readiness, including an independent bridge heartbeat."""
         now = time.monotonic()
+        self.release_due()
         self.audit_parameters(now)
         if self.fault and self.auto_recoverable:
             # Same freshness, stationary and continuous-coordinate checks as the
@@ -495,11 +555,37 @@ class ExternalNavigation(Node):
         # The rate/settling window admits startup, not every instant of an
         # established session. Keep fresh measured feedback flowing through
         # normal arrival jitter; real input/FCU failures still revoke readiness.
-        continuing_healthy = bool(
-            self.transmit and self.health.fresh(now)
-            and self.transport_ok(now) and not fcu_reason
+        inputs_healthy = self.transmit and self.health.fresh(now) and self.transport_ok(now)
+        continuing_healthy = inputs_healthy and not fcu_reason
+        # Anchor one stationary recovery window to the first missing report.
+        # Alternating gaps in velocity and EKF reports cannot extend it.
+        late_feedback = fcu_reason in (
+            'waiting for FCU body velocity',
+            'waiting for fresh FCU estimator status',
         )
-        if not continuing_healthy:
+        if (
+            self.operational
+            and inputs_healthy
+            and late_feedback
+            and self.feedback_pause_deadline is None
+        ):
+            # Anchor delayed packets to acquisition time as well as receipt time.
+            velocity_at = self.velocity_at
+            if self.velocity is not None:
+                age = self.get_clock().now().nanoseconds / 1e9 - stamp_seconds(
+                    self.velocity.header.stamp
+                )
+                velocity_at = min(velocity_at, now - age)
+            first_expiry = min(velocity_at + FCU_VELOCITY_TIMEOUT_S,
+                               self.estimator_at + FCU_ESTIMATOR_REPORT_TIMEOUT_S)
+            self.feedback_pause_deadline = first_expiry + FCU_FEEDBACK_RECOVERY_S
+        if self.feedback_pause_deadline is not None and now > self.feedback_pause_deadline:
+            self.operational = False
+            self.feedback_since = None
+        waiting_for_report = self.operational and inputs_healthy and late_feedback
+        if not waiting_for_report:
+            self.feedback_pause_deadline = None
+        if not continuing_healthy and not waiting_for_report:
             self.operational = False
         reason = self.fault
         if not reason and not self.operational and not self.drive_input_ready(now):
@@ -518,8 +604,9 @@ class ExternalNavigation(Node):
         elif self.feedback_since is None:
             self.feedback_since = now
         ready = not reason and (self.operational or now - self.feedback_since >= 2.0)
-        self.operational = bool(ready)
-        self.ready_pub.publish(Bool(data=ready))
+        self.operational = ready or waiting_for_report
+        state = DriveState.READY if ready else DriveState.UNAVAILABLE
+        self.publish_drive_state(DriveState.WAITING_FOR_REPORT if waiting_for_report else state)
         status = json.dumps(
             {
                 'transmit': self.transmit,
@@ -528,12 +615,17 @@ class ExternalNavigation(Node):
                 'input_hz': self.health.rate(),
                 'fcu_ready': not fcu_reason,
                 'fcu_reason': fcu_reason,
+                'fcu_estimator_report_timeout_s': FCU_ESTIMATOR_REPORT_TIMEOUT_S,
                 'packets_sent': self.packets_sent,
                 'stale_samples_dropped': self.stale_samples_dropped,
+                'future_samples_dropped': self.future_samples_dropped,
                 'last_packet_age_s': (
                     now - self.last_packet_at if self.last_packet_at is not None else None
                 ),
                 'ready': ready,
+                'waiting_for_estimator_report': waiting_for_report
+                and fcu_reason == 'waiting for fresh FCU estimator status',
+                'waiting_for_fcu_feedback': waiting_for_report,
                 'fault_latched': bool(self.fault),
                 'coordinate_fault': self.coordinate_fault,
                 'automatic_recovery_pending': bool(self.fault and self.auto_recoverable),
@@ -551,7 +643,7 @@ class ExternalNavigation(Node):
 
     def destroy_node(self):
         """Withdraw readiness; firmware must also retain its own EKF failsafe."""
-        self.ready_pub.publish(Bool(data=False))
+        self.publish_drive_state(DriveState.UNAVAILABLE)
         if self.lease:
             self.lease.close()
         return super().destroy_node()

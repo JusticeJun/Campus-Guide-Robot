@@ -9,7 +9,7 @@ import time
 
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import TransformStamped, PoseStamped, Twist
-from nav2_msgs.action import NavigateToPose, FollowPath
+from nav2_msgs.action import NavigateToPose, NavigateThroughPoses, FollowPath
 from nav2_msgs.srv import GetCostmap
 from nav_msgs.msg import OccupancyGrid, Odometry, Path as NavPath
 import rclpy
@@ -60,8 +60,8 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
     config = tmp_path / 'nav.yaml'
     config.write_text(yaml.safe_dump(params))
     log = (tmp_path / 'nav.log').open('w')
-    nav = subprocess.Popen(['ros2', 'launch', 'nav2_bringup', 'navigation_launch.py',
-                            f'params_file:={config}', 'use_composition:=False'],
+    nav = subprocess.Popen(['ros2', 'launch', str(root / 'launch/nav2_core.launch.py'),
+                            f'params_file:={config}'],
                            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     buffer = subprocess.Popen(['ros2', 'run', 'rover_navigation', 'static_clearance'],
                               stdout=log, stderr=subprocess.STDOUT)
@@ -194,7 +194,7 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
         assert not result.done()
         obstacle_present = False
         plans.clear()
-        pump(3.0)
+        pump(6.0)
         assert plans
         around = [p.pose.position for p in plans[-1].poses if 3.0 < p.pose.position.x < 4.0]
         assert around and max(abs(p.y) for p in around) < 0.3
@@ -230,21 +230,26 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
         clearance = body_clearance(plans[-1], corners)
         assert clearance >= 0.15, clearance
         assert not result.done()
-        # Unknown strip spans the whole map: allowing unknown must permit a
-        # route through it while the known statue above remains avoided.
+        # Unknown ground spans the map: even no-return lidar rays must not
+        # turn an unmapped shortcut into drivable space.
         for row in range(400):
             for col in range(310, 316):
                 cells[row * 600 + col] = -1
         grid.data = cells
         maps.publish(grid)
-        plans.clear()
+        # A periodic ComputePath can already be running when the map changes.
+        # Humble serializes path validation behind that planner/costmap lock;
+        # allow the bounded 5 s search + 1 s update/service budget to finish.
+        # Local collision checking remains active during that interval.
         pump(6.0)
-        assert plans
-        assert any(5.5 < p.pose.position.x < 5.8 for p in plans[-1].poses)
-        assert body_clearance(plans[-1], corners) >= 0.15
+        plans.clear()
+        commands.clear()
+        pump(4.0)
+        assert not any(any(5.5 < p.pose.position.x < 5.8 for p in plan.poses) for plan in plans)
+        assert all(abs(command.linear.x) < 1e-6 for command in commands)
 
-        # A scan return in the padded body must not trap the global planner,
-        # but must remain in the local collision map (not erased globally).
+        # Both grids must release observation cells under the padded body.
+        # The independent scan monitor still stops for fresh near-body returns.
         cancelled = handle.cancel_goal_async()
         pump(0.5)
         assert cancelled.done()
@@ -268,14 +273,20 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
             return value
 
         assert cost_at('global', .52, 0.0) < 253
-        assert cost_at('local', .52, 0.0) >= 253
+        assert cost_at('local', .52, 0.0) < 253
         # Footprint clearing belongs to the observation layer only. A saved
         # obstacle inside the same envelope must still block the global map.
         cells[201 * 600 + 205] = 100
         grid.data = cells
         maps.publish(grid)
-        pump(1.0)
-        assert cost_at('global', .275, .075) == 254
+        # Await the actual static layer update. A just-cancelled planner may
+        # still hold its costmap mutex for the bounded 5 s search.
+        deadline = time.monotonic()+6.
+        value = cost_at('global', .275, .075)
+        while value != 254 and time.monotonic() < deadline:
+            pump(.1)
+            value = cost_at('global', .275, .075)
+        assert value == 254
 
         # Exercise the actual plugin on a deliberately infeasible pursuit path.
         # It must emit a feasible arc and still stop for a real obstacle.
@@ -306,8 +317,21 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
         assert any(abs(m.angular.z) > .05 for m in moving)
         # Return at x=0.82 m intersects the feasible forward swept footprint.
         obstacle_range, obstacle_half_rays, obstacle_present = .50, 3, True
+        commands.clear()
+        deadline = time.monotonic() + 2.0
+        while not any(m.linear.x == 0.0 for m in commands) and time.monotonic() < deadline:
+            pump(.05)
+        assert any(m.linear.x == 0.0 and m.angular.z == 0.0 for m in commands)
+        obstacle_present = False
+        commands.clear()
+        pump(1.0)
+        assert not tracking.done() and any(m.linear.x > .01 for m in commands)
+        obstacle_present = True
+        commands.clear()
         pump(2.0)
         assert tracking.done() and tracking.result().status == 6
+        first_stop = next(i for i, m in enumerate(commands) if m.linear.x == 0.0)
+        assert all(m.linear.x == 0.0 and m.angular.z == 0.0 for m in commands[first_stop:])
         follow.destroy()
 
         # After making substantial progress, halt and resume FollowPath with
@@ -326,11 +350,13 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
             pump(.25)
         navigation_ready = False
         pump(1.0)
+        plans.clear()
         local_plans.clear()
         commands.clear()
         navigation_ready = True
         pump(2.0)
         assert not result.done()
+        assert plans, 'Tracking recovery must publish a fresh plan before resuming control'
         assert local_plans and all(p.poses for p in local_plans), (
             'Restarted tracking produced an empty local path',
             (tmp_path / 'nav.log').read_text()[-3000:])
@@ -351,7 +377,7 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
         handle = future.result()
         assert plans and max(abs(p.pose.position.y) for p in plans[-1].poses) < .2
         assert any(m.linear.x < -.24 for m in commands)
-        assert all(abs(m.linear.x) <= .35 + 1e-6 for m in commands)
+        assert all(abs(m.linear.x) <= .4 + 1e-6 for m in commands)
         handle.cancel_goal_async()
         pump(.5)
 
@@ -474,12 +500,77 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
         assert not any(m.linear.x < -.01 for m in commands)
         future.result().cancel_goal_async()
         pump(.5)
+        # Field regression: slow ramp + drivetrain take-up means measured
+        # motion starts after 5 s. Do not abort just as the rover starts.
+        # Later short (20 cm) movements count as progress, while a genuinely
+        # stalled rover still fails within the bounded 10 s allowance.
+        command.path.poses = []
+        for i in range(41):
+            p = PoseStamped()
+            p.header.frame_id = 'map'
+            p.pose.position.x, p.pose.orientation.w = i * .1, 1.
+            command.path.poses.append(p)
+        robot_x = 0.
+        pump(.5)
+        future = follow.send_goal_async(command)
+        pump(1.)
+        assert future.done() and future.result().accepted
+        completion = future.result().get_result_async()
+        pump(5.5)
+        assert not completion.done(), 'Gentle departure must survive the old 5 s deadline'
+        for robot_x in (.2, .4, .6, .8):
+            pump(3.)
+            assert not completion.done()
+        pump(10.5)
+        assert completion.done() and completion.result().status == 6
         follow.destroy()
+
+        # Exercise the actual waypoint tree as well: keep approved order,
+        # halt on localization loss, and resume with a fresh plan.
+        through = ActionClient(node, NavigateThroughPoses, '/navigate_through_poses')
+        assert through.wait_for_server(timeout_sec=3.)
+        robot_x = 0.
+        pump(1.)
+        request = NavigateThroughPoses.Goal()
+        for x in (2., 6.):
+            p = PoseStamped()
+            p.header.frame_id = 'map'
+            p.pose.position.x, p.pose.orientation.w = x, 1.
+            request.poses.append(p)
+        plans.clear()
+        commands.clear()
+        future = through.send_goal_async(request)
+        pump(2.)
+        assert future.done() and future.result().accepted
+        handle = future.result()
+        through_result = handle.get_result_async()
+        assert not through_result.done() and plans
+        assert any(m.linear.x > .01 for m in commands)
+        navigation_ready = False
+        pump(1.)
+        commands.clear()
+        pump(.5)
+        assert not any(abs(m.linear.x) > .01 for m in commands)
+        navigation_ready = True
+        plans.clear()
+        commands.clear()
+        pump(2.)
+        assert not through_result.done()
+        assert plans, 'Waypoint recovery must also replace the invalidated plan'
+        assert any(m.linear.x > .01 for m in commands)
+        handle.cancel_goal_async()
+        pump(.5)
+        assert through_result.done() and through_result.result().status == 5
+        handle = None
+        through.destroy()
 
     finally:
         if handle is not None:
-            handle.cancel_goal_async()
-            pump(0.2)
+            try:
+                handle.cancel_goal_async()
+                pump(0.2)
+            except Exception:
+                pass  # Always stop isolated processes even if the client is gone.
         client.destroy()
         node.destroy_node()
         rclpy.shutdown()

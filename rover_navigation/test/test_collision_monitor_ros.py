@@ -50,7 +50,7 @@ def test_native_collision_slowdown_clear_and_missing_scan(monkeypatch, tmp_path)
     final = []
     node.create_subscription(PositionTarget, '/mavros/setpoint_raw/local', final.append, 10)
     commands = node.create_publisher(Twist, '/cmd_vel_guarded', 10)
-    scans = node.create_publisher(LaserScan, '/scan_front', 10)
+    scans = node.create_publisher(LaserScan, '/scan_front_safety', 10)
     footprints = node.create_publisher(PolygonStamped, '/local_costmap/published_footprint', 10)
     outputs = []
     node.create_subscription(Twist, '/cmd_vel_vehicle', outputs.append, 10)
@@ -64,12 +64,14 @@ def test_native_collision_slowdown_clear_and_missing_scan(monkeypatch, tmp_path)
     client = node.create_client(ChangeState, '/collision_monitor/change_state')
 
     def run(duration, obstacle=False, scan_enabled=True, distance=None, bearing=0.0,
-            speed=0.35, yaw_rate=0.0):
+            speed=0.35, yaw_rate=0.0, odom_delay=0.0):
         end = time.monotonic() + duration
         while time.monotonic() < end:
             stamp = node.get_clock().now().to_msg()
             tf = TransformStamped()
-            tf.header.stamp, tf.header.frame_id, tf.child_frame_id = stamp, 'odom', 'base_link'
+            tf.header.stamp = (node.get_clock().now() -
+                               rclpy.duration.Duration(seconds=odom_delay)).to_msg()
+            tf.header.frame_id, tf.child_frame_id = 'odom', 'base_link'
             tf.transform.rotation.w = 1.0
             dynamic.sendTransform(tf)
             footprint = PolygonStamped()
@@ -126,18 +128,27 @@ def test_native_collision_slowdown_clear_and_missing_scan(monkeypatch, tmp_path)
         assert not adapter.hold_pending
         run(1.0)
         assert math.isclose(outputs[-1].linear.x, 0.35)
+        assert 0.0 < final[-1].velocity.x <= .17
+        run(2.0)
         assert math.isclose(final[-1].velocity.x, 0.35)
-        # Rear costmap collision checks belong to RPP. The monitor/adapter
-        # must preserve an already validated reverse command, including yaw.
-        run(1.0, speed=-.35, yaw_rate=-.1)
+        # RPP checks the rear costmap. The adapter still caps reverse speed
+        # at the vehicle's 0.32 m/s limit even if configured for 0.4 m/s.
+        run(3.0, speed=-.35, yaw_rate=-.1)
         assert math.isclose(outputs[-1].linear.x, -.35)
-        assert math.isclose(final[-1].velocity.x, -.35)
+        assert math.isclose(final[-1].velocity.x, -.32)
         # PositionTarget.yaw_rate is float32 on the ROS wire.
         assert math.isclose(final[-1].yaw_rate, -.1, abs_tol=1e-7)
         run(2.5, scan_enabled=False, speed=-.35, yaw_rate=-.1)
         assert final[-1].velocity.x == final[-1].yaw_rate == 0.
-        run(1., speed=-.35, yaw_rate=-.1)
-        assert math.isclose(final[-1].velocity.x, -.35)
+        run(3., speed=-.30, yaw_rate=-.1)
+        assert math.isclose(final[-1].velocity.x, -.30)
+        assert math.isclose(final[-1].yaw_rate, -.1, abs_tol=1e-7)
+        # Field regression: camera TF lags the fresh scan. Close obstacles must
+        # still stop output instead of being ignored on future extrapolation.
+        run(1.5, obstacle=True, odom_delay=.5)
+        assert outputs[-1].linear.x == 0.0
+        run(1.0, odom_delay=.5)
+        assert math.isclose(outputs[-1].linear.x, .35)
     finally:
         executor.shutdown()
         adapter.destroy_node()

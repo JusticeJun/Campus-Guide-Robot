@@ -7,6 +7,7 @@ from rclpy.time import Time
 
 from rover_navigation.geo_utils import compass_heading_to_yaw, gps_to_local_xy
 from rover_navigation.nav2_route_adapter_node import route_yaws
+from rover_navigation.speed_policy import AccelerationLimiter
 from rover_navigation.pixhawk_command_adapter_node import (
     bounded_motion,
     make_position_target,
@@ -44,11 +45,11 @@ def test_command_adapter_enforces_forward_speed_and_turning_radius():
     assert bounded_motion(-0.2, 0.5, 0.6, 1.7) == (0.0, 0.0)
 
 
-@pytest.mark.parametrize('v', [.25, .3, .35, .4, .8])
+@pytest.mark.parametrize('v', [.3, .35, .4, .5, .8])
 @pytest.mark.parametrize('w', [-1.0, -.08, .0, .08, 1.0])
 def test_reverse_enabled_has_symmetric_speed_curvature_limits(v, w):
-    forward = bounded_motion(v, w, .4, 1.7, .4)
-    reverse = bounded_motion(-v, -w, .4, 1.7, .4)
+    forward = bounded_motion(v, w, .32, 1.7, .5)
+    reverse = bounded_motion(-v, -w, .5, 1.7, .5)
     assert reverse == pytest.approx((-forward[0], -forward[1]))
     target = make_position_target(*reverse)
     assert target.velocity.x < 0 and target.yaw_rate == reverse[1]
@@ -66,9 +67,13 @@ def test_mavros_command_uses_body_forward_velocity_and_yaw_rate():
     assert not command.type_mask & command.IGNORE_YAW_RATE
 
 
-def test_adapter_watchdog_expires_without_replaying_last_motion():
+def test_adapter_watchdog_expires_without_replaying_last_motion(monkeypatch):
     node = object.__new__(PixhawkCommandAdapter)
     now, outputs = [10.0], []
+    monkeypatch.setattr(
+        'rover_navigation.pixhawk_command_adapter_node.time.monotonic', lambda: now[0]
+    )
+    node.acceleration_limiter = AccelerationLimiter()
     node.get_clock = lambda: SimpleNamespace(now=lambda: Time(seconds=now[0]))
     node.get_parameter = lambda key: SimpleNamespace(
         value={
@@ -85,8 +90,9 @@ def test_adapter_watchdog_expires_without_replaying_last_motion():
     command = Twist()
     command.linear.x = 0.4
     node.command_callback(command)
+    now[0] += .1
     node.publish_command()
-    assert outputs[-1].velocity.x == 0.4
+    assert outputs[-1].velocity.x == pytest.approx(.012)
     for seconds in (10.6, 11.0, 20.0):
         now[0] = seconds
         node.publish_command()
@@ -94,9 +100,14 @@ def test_adapter_watchdog_expires_without_replaying_last_motion():
 
 
 @pytest.mark.parametrize('invalid', [float('nan'), float('inf'), -float('inf')])
-def test_adapter_invalid_command_immediately_discards_previous_motion(invalid):
+def test_adapter_invalid_command_immediately_discards_previous_motion(invalid, monkeypatch):
     node = object.__new__(PixhawkCommandAdapter)
     now, outputs = [10.0], []
+    monkeypatch.setattr(
+        'rover_navigation.pixhawk_command_adapter_node.time.monotonic', lambda: now[0]
+    )
+    node.acceleration_limiter = AccelerationLimiter()
+    node.acceleration_limiter.step(0., 0., 9.9)
     node.get_clock = lambda: SimpleNamespace(now=lambda: Time(seconds=now[0]))
     node.get_logger = lambda: SimpleNamespace(error=lambda text: None)
     node.get_parameter = lambda key: SimpleNamespace(
@@ -112,7 +123,7 @@ def test_adapter_invalid_command_immediately_discards_previous_motion(invalid):
     good.linear.x = 0.4
     node.command_callback(good)
     node.publish_command()
-    assert outputs[-1].velocity.x == 0.4
+    assert outputs[-1].velocity.x == pytest.approx(.012)
     bad = Twist()
     bad.angular.z = invalid
     node.command_callback(bad)
@@ -134,6 +145,8 @@ def hold_adapter(monkeypatch):
         'rover_navigation.pixhawk_command_adapter_node.time.monotonic', lambda: now[0]
     )
     node = object.__new__(PixhawkCommandAdapter)
+    node.acceleration_limiter = AccelerationLimiter()
+    node.acceleration_limiter.step(0., 0., 9.9)
     node.hold_on_fault = True
     node.hold_pending = node.guard_stop = False
     node.fcu_state = None
@@ -173,7 +186,7 @@ def test_fault_requires_hold_telemetry_and_guard_ack_before_accepting_new_motion
     cmd.linear.x = 0.3
     node.command_callback(cmd)
     node.publish_command()
-    assert outputs[-1].velocity.x == 0.3 and not calls
+    assert outputs[-1].velocity.x == pytest.approx(.012) and not calls
     node.stop_callback(Bool(data=True))
     node.publish_command()
     assert outputs[-1].velocity.x == 0.0
@@ -199,8 +212,16 @@ def test_reverse_watchdog_zeros_and_requests_hold(hold_adapter):
     command.linear.x = -.35
     node.command_callback(command)
     node.publish_command()
-    assert outputs[-1].velocity.x == -.35
+    assert outputs[-1].velocity.x == pytest.approx(-.012)
     now[0] += .6
+    node.publish_command()
+    assert outputs[-1].velocity.x == 0.
+    assert not calls
+    now[0] += 1.3
+    node.publish_command()
+    assert outputs[-1].velocity.x == 0. and not calls
+    now[0] += .11
+    node.fcu_state_time = now[0]
     node.publish_command()
     assert outputs[-1].velocity.x == 0.
     assert calls and calls[-1][0].custom_mode == 'HOLD'
@@ -236,6 +257,46 @@ def test_motion_watchdog_requests_hold_but_startup_does_not(hold_adapter):
     cmd = Twist()
     cmd.linear.x = 0.3
     node.command_callback(cmd)
-    now[0] = 10.6
+    now[0] = 11.7
+    node.publish_command()
+    assert outputs[-1].velocity.x == 0.0 and not calls
+    node.command_callback(cmd)
+    now[0] += .1
+    node.publish_command()
+    assert outputs[-1].velocity.x > 0.0 and not calls
+    now[0] += 2.01
+    node.fcu_state_time = now[0]
     node.publish_command()
     assert outputs[-1].velocity.x == 0.0 and len(calls) == 1
+
+
+@pytest.mark.parametrize('stop_source', ['zero_command', 'externalnav', 'scan', 'hold'])
+def test_final_output_stops_without_ramp_and_restarts_gently(hold_adapter, stop_source):
+    node, now, _, outputs = hold_adapter
+    cmd = Twist()
+    cmd.linear.x, cmd.angular.z = .3, .12
+    for _ in range(27):
+        now[0] += .1
+        node.command_callback(cmd)
+        node.publish_command()
+    assert outputs[-1].velocity.x == pytest.approx(.3)
+    if stop_source == 'zero_command':
+        count = len(outputs)
+        node.command_callback(Twist())
+        assert len(outputs) == count + 1  # Stop does not wait for the next timer.
+    else:
+        if stop_source == 'externalnav':
+            node.externalnav_blocked = lambda: True
+        elif stop_source == 'scan':
+            node.scan_blocked = lambda: True
+        else:
+            node.hold_pending = True
+        node.publish_command()
+    assert outputs[-1].velocity.x == outputs[-1].yaw_rate == 0.
+    node.externalnav_blocked = node.scan_blocked = lambda: False
+    node.hold_pending = False
+    now[0] += .1
+    node.command_callback(cmd)
+    node.publish_command()
+    assert outputs[-1].velocity.x == pytest.approx(.012)
+    assert outputs[-1].yaw_rate == pytest.approx(.0048)

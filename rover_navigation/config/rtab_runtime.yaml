@@ -2,7 +2,7 @@
 # Stationary D435IF/Jetson transport qualified 2026-10-14; outdoor motion and
 # cross-session localization still require field validation (not an optimality claim).
 profile:
-  base_to_camera: [0.3001, 0.0175, 0.2032, 0.0, 0.0, 0.0]
+  base_to_camera: [0.32, 0.0175, 0.29, 0.0, 0.0, 0.0]
   odometry_provider: rgbd_odometry
   rgb_topic: /camera/camera/color/image_raw
   depth_topic: /camera/camera/aligned_depth_to_color/image_raw

@@ -1,15 +1,15 @@
-"""Small, bounded, passive command/feedback trace; no images or actuator output."""
+"""Passive session telemetry; asynchronous disk writes, no actuator output."""
 
-import fcntl
 import json
-import logging
-from logging.handlers import RotatingFileHandler
+import math
 from pathlib import Path
 import time
 
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist, TwistStamped
+from action_msgs.msg import GoalStatusArray
 from mavros_msgs.msg import EstimatorStatus, PositionTarget, RCOut, State
 from nav_msgs.msg import Odometry, Path as NavPath
+from sensor_msgs.msg import LaserScan
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
@@ -17,49 +17,7 @@ from rclpy.executors import ExternalShutdownException
 from rtabmap_msgs.msg import Info, OdomInfo
 from std_msgs.msg import Bool, String
 from tf2_msgs.msg import TFMessage
-
-
-class BoundedTrace:
-    """Four files of at most 5 MiB each, shared across navigation sessions."""
-
-    def __init__(self, directory, max_bytes=5 * 1024 * 1024, backups=3):
-        directory = Path(directory).expanduser()
-        directory.mkdir(parents=True, exist_ok=True)
-        self.lock = (directory / '.writer.lock').open('a')
-        try:
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            self.lock.close()
-            raise RuntimeError('Another drive trace writer is already running')
-        self.handler = RotatingFileHandler(
-            directory / 'trace.jsonl', maxBytes=max_bytes, backupCount=backups, encoding='utf-8'
-        )
-        self.handler.setFormatter(logging.Formatter('%(message)s'))
-
-    def write(self, value):
-        # ros messages may contain NaN/Inf; preserve them as JSON strings.
-        def clean(item):
-            if isinstance(item, float) and not (-float('inf') < item < float('inf')):
-                return str(item)
-            if isinstance(item, dict):
-                return {k: clean(v) for k, v in item.items()}
-            if isinstance(item, (tuple, list)):
-                return [clean(v) for v in item]
-            return item
-
-        line = json.dumps(clean(value), separators=(',', ':'), allow_nan=False)
-        if len(line.encode('utf-8')) + 1 >= self.handler.maxBytes:
-            raise ValueError('Trace record exceeds file limit')
-        # Use the handler's rotation, but propagate IO errors to the node.
-        record = logging.LogRecord('drive_trace', logging.INFO, '', 0, line, (), None)
-        if self.handler.shouldRollover(record):
-            self.handler.doRollover()
-        self.handler.stream.write(line + '\n')
-        self.handler.flush()
-
-    def close(self):
-        self.handler.close()
-        self.lock.close()
+from rover_navigation.field_log import AsyncTrace
 
 
 def stamp_ns(msg):
@@ -87,6 +45,16 @@ def resource_sample(proc=Path('/proc')):
                 avg10 = dict(field.split('=') for field in fields[1:]).get('avg10')
                 if avg10 is not None:
                     values[f'{kind}_{fields[0]}_avg10_pct'] = float(avg10)
+    if proc == Path('/proc'):
+        temperatures = {}
+        for zone in Path('/sys/class/thermal').glob('thermal_zone*'):
+            try:
+                temperatures[(zone / 'type').read_text().strip()] = (
+                    int((zone / 'temp').read_text()) / 1000.0
+                )
+            except (OSError, ValueError, TypeError):
+                pass
+        values['temperature_c'] = temperatures
     return values
 
 
@@ -97,11 +65,24 @@ class DriveTrace(Node):
         if not directory:
             raise ValueError('drive trace directory is required')
         self.session = self.declare_parameter('session', '').value
-        self.trace = BoundedTrace(directory)
+        self.trace = AsyncTrace(directory)
         self.samples = {}
         self.failed = False
         self.subscriptions_kept = []
-        for topic in ('/cmd_vel_nav', '/cmd_vel', '/cmd_vel_guarded'):
+        for topic in ('/navigate_to_pose/_action/status',
+                      '/navigate_through_poses/_action/status'):
+            self.subscribe(
+                GoalStatusArray,
+                topic,
+                lambda m: {
+                    'goals': [
+                        {'goal_id': bytes(s.goal_info.goal_id.uuid).hex(), 'status': s.status}
+                        for s in m.status_list[-20:]
+                    ]
+                },
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            )
+        for topic in ('/cmd_vel_nav', '/cmd_vel', '/cmd_vel_guarded', '/cmd_vel_vehicle'):
             self.subscribe(Twist, topic, lambda m: motion(m))
         self.subscribe(
             PositionTarget,
@@ -227,6 +208,10 @@ class DriveTrace(Node):
         self.subscribe(Bool, '/external_navigation/ready', lambda m: {'ready': m.data})
         self.subscribe(String, '/external_navigation/status', lambda m: {'status': m.data[:1024]})
         self.subscribe(String, '/localization/fusion_status', lambda m: {'status': m.data[:1024]})
+        self.subscribe(String, '/navigation/localization_state', lambda m: {'status': m.data},
+                       QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        for topic in ('/scan', '/scan_front'):
+            self.subscribe(LaserScan, topic, scan_summary)
         self.subscribe(OdomInfo, '/localization/odom_info',
                        lambda m: {'stamp_ns': stamp_ns(m), 'lost': m.lost})
         self.subscribe(
@@ -258,7 +243,10 @@ class DriveTrace(Node):
                 qos_profile_sensor_data))
         self.create_timer(0.1, self.record)
         self.create_timer(5.0, self.record_resources)
-        self.get_logger().info(f'Drive trace: {directory}/trace.jsonl (20 MiB maximum)')
+        self.recording_status = self.create_publisher(
+            String, '/navigation/recording_status',
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.get_logger().info(f'Drive trace: {directory} (preserved per session)')
 
     def subscribe(self, msg_type, topic, extract, qos=qos_profile_sensor_data):
         self.samples[topic] = None
@@ -313,6 +301,9 @@ class DriveTrace(Node):
                               'time_ns': time.time_ns(), 'topic': topic,
                               'frame': msg.header.frame_id, 'stamp_ns': stamp_ns(msg),
                               'original_count': len(msg.poses),
+                              'length_m': sum(math.hypot(b.pose.position.x-a.pose.position.x,
+                                                         b.pose.position.y-a.pose.position.y)
+                                              for a, b in zip(msg.poses, msg.poses[1:])),
                               'poses': [[p.pose.position.x, p.pose.position.y,
                                          p.pose.orientation.z, p.pose.orientation.w]
                                         for p in points]})
@@ -320,16 +311,21 @@ class DriveTrace(Node):
             pass  # Diagnostic failure must never affect vehicle control.
 
     def record_resources(self):
-        if self.failed:
-            return
+        status = {'session': self.session, 'error': self.trace.error,
+                  'dropped': self.trace.dropped, 'written': self.trace.written}
+        self.recording_status.publish(String(data=json.dumps(status)))
+        if self.trace.error and not self.failed:
+            self.failed = True
+            self.get_logger().error(f'Drive trace stopped: {self.trace.error}')
         try:
             self.trace.write({'event': 'resources', 'session': self.session,
                               'time_ns': time.time_ns(), **resource_sample()})
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             # Diagnostics must never pause/cancel navigation or change FCU mode.
             pass
 
     def destroy_node(self):
+        self.trace.write({'event': 'stop', 'session': self.session, 'time_ns': time.time_ns()})
         self.trace.close()
         return super().destroy_node()
 
@@ -345,3 +341,11 @@ def main(args=None):
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+
+
+def scan_summary(msg):
+    valid = [r for r in msg.ranges if math.isfinite(r) and msg.range_min <= r <= msg.range_max]
+    return {'stamp_ns': stamp_ns(msg), 'frame': msg.header.frame_id,
+            'count': len(msg.ranges), 'valid': len(valid),
+            'min_range_m': min(valid) if valid else None,
+            'scan_time': msg.scan_time}

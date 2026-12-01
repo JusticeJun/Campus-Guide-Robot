@@ -2,7 +2,7 @@
 <root main_tree_to_execute="MainTree">
   <BehaviorTree ID="MainTree">
     <OperatorPause>
-    <LocalizationReady>
+    <LocalizationReady path="{path}">
       <PipelineSequence name="NavigateWithReplanning">
         <RateController hz="1.0">
           <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>

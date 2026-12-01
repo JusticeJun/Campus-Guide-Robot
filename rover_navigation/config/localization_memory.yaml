@@ -1,11 +1,14 @@
-# Jetson 8GB / fixed-start campus localization. No node or feature pruning.
-# Experimental opt-in. Full remains the production default after a long replay
-# exposed coordinate divergence with an incomplete optimized map checkpoint.
+# Jetson 8GB: globally distributed startup references, then native local retrieval.
+# No nodes, images or features are deleted. Global mode requires a COMPLETE
+# optimized checkpoint and anchors retrieved nodes to its coordinates. It fails
+# closed instead of falling back to an unbounded full-map load.
 # These are working-set budgets, not hard byte/RSS limits. Native index updates
-# can still stall on CPU. A complete global checkpoint is required even when
-# only a small start neighborhood is loaded. Large/moving/lidar use is unqualified.
+# can still stall on CPU. The service also enforces a cgroup memory ceiling.
+# Full mode is explicit diagnostic opt-in, not the large-map production default.
 startup_radius_m: 15.0
 startup_max_nodes: 400
+global_startup_max_nodes: 200
+global_memory_max_nodes: 300
 # Full-map coverage with lazy local-feature loading. Keep the native bit-wise
 # descriptor conversion: byte-wise conversion saves RAM but reduces matching
 # accuracy. The previous 2.443 GiB compact replay does not qualify this setting.
@@ -16,7 +19,9 @@ parameters:
   Rtabmap/MemoryThr: 600
   Rtabmap/TimeThr: 0
   RGBD/LocalRadius: 15.0
-  RGBD/MaxLocalRetrieved: 10
+  # Bound per-frame disk/index work; the old batch of 10 took >5 s on Jetson.
+  RGBD/MaxLocalRetrieved: 1
+  Rtabmap/MaxRetrieved: 1
   RGBD/LocalImmunizationRatio: 0.5
   Mem/RecentWmRatio: 0.2
   Mem/LocalizationReadOnly: false
