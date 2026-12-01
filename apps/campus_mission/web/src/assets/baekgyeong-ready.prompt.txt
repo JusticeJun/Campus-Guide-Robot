@@ -1,0 +1,6 @@
+Generated with the built-in image_gen tool on 2026-11-11.
+Reference: baekgyeong-rover.png
+Output: baekgyeong-ready.png (transparent RGBA)
+Used in the welcome illustration and as a CSS-cropped assistant avatar.
+
+Use case: identity-preserve. Asset type: transparent mascot illustration for PKNU Baekgyeongnubi campus rover dashboard chat welcome. Input image is the identity and style reference. Create a new pose of the exact same cheerful light-blue whale mascot Baekgyeong with navy graduation cap, yellow tassel, rosy cheeks, white striped belly and dark navy outlines. The whale has climbed DOWN from the rover and is now standing ON THE GROUND BESIDE the parked rover, waiting happily to depart, facing the viewer, one flipper gently resting on the rover, the other waving. Full body whale on left, smaller rover on right, clearly separate silhouettes; neither riding nor sitting on rover. Preserve the reference rover identity: white and ocean-blue four-wheel vehicle, turquoise trim, front stereo camera and small lidar. Clean polished 2D illustration with soft shading like reference, legible at small size. Balanced compact landscape composition, minimal transparent padding. True transparent background, no floor, no text, no scenery, no extra characters, no watermark.
