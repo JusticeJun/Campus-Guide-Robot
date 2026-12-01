@@ -1,0 +1,254 @@
+{
+  "synthetic": true,
+  "note": "기존 8개 목적지와 실제 대화의 파라다이스카페·백경광장을 합친 합성 평가 fixture. 모든 좌표는 평가용 0이며 실측·주행 목적지가 아니다. 실제 지도/장소 DB를 읽거나 변경하지 않는다.",
+  "alias_to_id": {
+    "chungun": "chungun",
+    "nuri": "nuri",
+    "parking_main": "sem_parking_main",
+    "parking_nuri": "sem_parking_nuri",
+    "cafe_nuri": "sem_cafe_nuri",
+    "bench_nuri": "sem_bench_nuri",
+    "main": "main",
+    "ungbi": "ungbi",
+    "paradise": "sem_cafe_paradise",
+    "baekgyeong_plaza": "sem_plaza_baekgyeong"
+  },
+  "places": [
+    {
+      "id": "chungun",
+      "alias": "chungun",
+      "name": "청운관",
+      "aliases": [
+        "청운관 건물",
+        "청운 관",
+        "Cheongun"
+      ],
+      "category": "building",
+      "parent_id": "",
+      "note": "건물 외부 접근 지점이며 정확한 문 종류를 확정하지 않음",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "nuri",
+      "alias": "nuri",
+      "name": "누리관",
+      "aliases": [
+        "누리관 건물",
+        "누리 관",
+        "Nuri"
+      ],
+      "category": "building",
+      "parent_id": "",
+      "note": "건물 외부 접근 지점이며 정확한 문 종류를 확정하지 않음",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_parking_main",
+      "alias": "parking_main",
+      "name": "본부·웅비관 주차장",
+      "aliases": [
+        "본부랑 웅비관 사이 주차장",
+        "본부와 웅비관 사이 주차장",
+        "웅비관 정문쪽 주차장"
+      ],
+      "category": "parking",
+      "parent_id": "",
+      "note": "본부와 웅비관 사이에 있는 주차장",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_parking_nuri",
+      "alias": "parking_nuri",
+      "name": "누리관 옆 주차장",
+      "aliases": [
+        "누리관 주차장",
+        "누리관 옆인 주차장"
+      ],
+      "category": "parking",
+      "parent_id": "nuri",
+      "note": "누리관 옆 주차면 구역",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_cafe_nuri",
+      "alias": "cafe_nuri",
+      "name": "누리관 카페",
+      "aliases": [
+        "누리관 카페 입구",
+        "누리관 카페 앞"
+      ],
+      "category": "cafe",
+      "parent_id": "nuri",
+      "note": "외부에서 카페 출입구와 간판을 관찰할 수 있는 대상",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_bench_nuri",
+      "alias": "bench_nuri",
+      "name": "누리관 앞 벤치",
+      "aliases": [
+        "누리관 벤치"
+      ],
+      "category": "bench",
+      "parent_id": "nuri",
+      "note": "건물 바깥 보행로의 벤치",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "main",
+      "alias": "main",
+      "name": "본부",
+      "aliases": [
+        "대학본부"
+      ],
+      "category": "building",
+      "parent_id": "",
+      "note": "주차장 자체와 구별되는 본부 건물",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "ungbi",
+      "alias": "ungbi",
+      "name": "웅비관",
+      "aliases": [
+        "웅비관 건물"
+      ],
+      "category": "building",
+      "parent_id": "",
+      "note": "주차장 자체와 구별되는 웅비관 건물",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_cafe_paradise",
+      "alias": "paradise",
+      "name": "파라다이스카페",
+      "aliases": [
+        "파라다이스 카페",
+        "파라다이스카페 입구",
+        "파라다이스 카페 입구",
+        "파라다이스카페 정면"
+      ],
+      "category": "cafe",
+      "parent_id": "",
+      "note": "합성 평가의 카페 외부 관찰 대상. 특정 건물·다른 카페로 치환하지 않으며 출입문의 실측 위치나 영업 상태를 안다는 뜻은 아님.",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_plaza_baekgyeong",
+      "alias": "baekgyeong_plaza",
+      "name": "백경광장",
+      "aliases": [
+        "백경 광장",
+        "백경광장 전체",
+        "백경광장 주변"
+      ],
+      "category": "plaza",
+      "parent_id": "",
+      "note": "합성 평가의 하나의 열린 광장 영역. 건물 입구나 주차장이 아님. 광장 안의 저쪽/일부 구간을 정하는 기준이나 실측 경계는 제공되지 않음.",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    }
+  ],
+  "default_runtime_state": {
+    "latest_mission": null,
+    "latest_conversation_mission": null,
+    "saved_photos": 0,
+    "pending_destination": null,
+    "current_motion": "idle",
+    "new_observations": false
+  },
+  "default_dialogue_state": {
+    "pending_plan": null,
+    "pending_choices": [],
+    "last_offer_is_current": false
+  }
+}

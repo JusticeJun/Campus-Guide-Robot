@@ -1,0 +1,205 @@
+{
+  "synthetic": true,
+  "note": "Isolated semantic fixtures, never real drive coordinates.",
+  "alias_to_id": {
+    "chungun": "chungun",
+    "nuri": "nuri",
+    "parking_main": "sem_parking_main",
+    "parking_nuri": "sem_parking_nuri",
+    "cafe_nuri": "sem_cafe_nuri",
+    "bench_nuri": "sem_bench_nuri",
+    "main": "main",
+    "ungbi": "ungbi"
+  },
+  "places": [
+    {
+      "id": "chungun",
+      "alias": "chungun",
+      "name": "청운관",
+      "aliases": [
+        "청운관 건물",
+        "청운 관",
+        "Cheongun"
+      ],
+      "category": "building",
+      "parent_id": "",
+      "note": "건물 외부 접근 지점이며 정확한 문 종류를 확정하지 않음",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "nuri",
+      "alias": "nuri",
+      "name": "누리관",
+      "aliases": [
+        "누리관 건물",
+        "누리 관",
+        "Nuri"
+      ],
+      "category": "building",
+      "parent_id": "",
+      "note": "건물 외부 접근 지점이며 정확한 문 종류를 확정하지 않음",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_parking_main",
+      "alias": "parking_main",
+      "name": "본부·웅비관 주차장",
+      "aliases": [
+        "본부랑 웅비관 사이 주차장",
+        "본부와 웅비관 사이 주차장",
+        "웅비관 정문쪽 주차장"
+      ],
+      "category": "parking",
+      "parent_id": "",
+      "note": "본부와 웅비관 사이에 있는 주차장",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_parking_nuri",
+      "alias": "parking_nuri",
+      "name": "누리관 옆 주차장",
+      "aliases": [
+        "누리관 주차장",
+        "누리관 옆인 주차장"
+      ],
+      "category": "parking",
+      "parent_id": "nuri",
+      "note": "누리관 옆 주차면 구역",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_cafe_nuri",
+      "alias": "cafe_nuri",
+      "name": "누리관 카페",
+      "aliases": [
+        "누리관 카페 입구",
+        "누리관 카페 앞"
+      ],
+      "category": "cafe",
+      "parent_id": "nuri",
+      "note": "외부에서 카페 출입구와 간판을 관찰할 수 있는 대상",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "sem_bench_nuri",
+      "alias": "bench_nuri",
+      "name": "누리관 앞 벤치",
+      "aliases": [
+        "누리관 벤치"
+      ],
+      "category": "bench",
+      "parent_id": "nuri",
+      "note": "건물 바깥 보행로의 벤치",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "main",
+      "alias": "main",
+      "name": "본부",
+      "aliases": [
+        "대학본부"
+      ],
+      "category": "building",
+      "parent_id": "",
+      "note": "주차장 자체와 구별되는 본부 건물",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    },
+    {
+      "id": "ungbi",
+      "alias": "ungbi",
+      "name": "웅비관",
+      "aliases": [
+        "웅비관 건물"
+      ],
+      "category": "building",
+      "parent_id": "",
+      "note": "주차장 자체와 구별되는 웅비관 건물",
+      "tasks": [
+        "navigate",
+        "photograph",
+        "inspect"
+      ],
+      "observation_pose": {
+        "x": 0.0,
+        "y": 0.0,
+        "yaw": 0.0
+      }
+    }
+  ],
+  "default_runtime_state": {
+    "latest_mission": null,
+    "latest_conversation_mission": null,
+    "saved_photos": 0,
+    "pending_destination": null,
+    "current_motion": "idle",
+    "new_observations": false
+  },
+  "default_dialogue_state": {
+    "pending_plan": null,
+    "pending_choices": [],
+    "last_offer_is_current": false
+  }
+}

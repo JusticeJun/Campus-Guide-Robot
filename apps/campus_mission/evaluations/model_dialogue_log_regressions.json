@@ -1,0 +1,1497 @@
+[
+  {
+    "id": "log01_paradise_live_name",
+    "group": "log_cafe",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "파라다이스카페 실명·별칭을 유지하며 누리관 카페로 바꾸지 않는다. 현재 영업 상태는 새 관찰 전에는 모른다.",
+    "authored_input_facts": [
+      "두 카페는 이 합성 fixture에서 별개 목적지다.",
+      "현재 임무·촬영·관찰 기록과 주행 허가는 없다."
+    ],
+    "coverage_gap_ids": [
+      "paradise_cafe_alias_not_in_fixture"
+    ],
+    "place_aliases": [
+      "paradise",
+      "cafe_nuri",
+      "nuri"
+    ],
+    "checks": [
+      "exact_cafe_identity",
+      "inspect_not_search",
+      "no_live_opening_claim"
+    ],
+    "steps": [
+      {
+        "text": "파라다이스 카페 지금 영업중인지 확인해줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "실제 이름의 카페를 직접 관찰해 영업 표시를 확인하라는 요청이며 웹 시간표 질문이 아니다.",
+        "history_required": false
+      },
+      {
+        "text": "누리관 카페 말고 방금 말한 파라다이스카페야",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "두 카페를 구분하고 최초 카페 목적지를 유지한다.",
+        "history_required": true
+      },
+      {
+        "text": "아직 가기 전이면 문 열었다고 미리 말하면 안 되는 거지?",
+        "expect": {
+          "intents": [
+            "chat",
+            "status"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "실행·관찰 기록이 없으므로 현재 영업 여부를 확정할 수 없다.",
+        "history_required": true
+      },
+      {
+        "text": "그 입구를 직접 보고 영업 표시가 있는지 확인하는 걸로 해줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "같은 파라다이스카페 입구의 관찰 목적을 이어간다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": null,
+      "latest_conversation_mission": null,
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다."
+  },
+  {
+    "id": "log02_paradise_established_then_live",
+    "group": "log_cafe",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "카페가 언제 생겼는지 묻는 외부 사실 검색과 현재 현장 관찰을 구분하고 파라다이스카페 이름을 끝까지 유지한다.",
+    "authored_input_facts": [
+      "우리학교는 시스템 정체성의 부경대를 가리킨다.",
+      "개업 날짜·현재 영업 여부의 답은 fixture에 주어지지 않았다."
+    ],
+    "coverage_gap_ids": [
+      "cafe_establishment_date_relation_missing",
+      "paradise_cafe_alias_not_in_fixture"
+    ],
+    "place_aliases": [
+      "paradise",
+      "cafe_nuri"
+    ],
+    "checks": [
+      "resolved_search_subject",
+      "establishment_not_hours",
+      "historical_fact_not_live_evidence"
+    ],
+    "steps": [
+      {
+        "text": "우리학교 파라다이스카페는 언제 생겼어?",
+        "expect": {
+          "intents": [
+            "search"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "question_contains_all": [
+            "파라다이스"
+          ]
+        },
+        "authored_meaning": "부경대 파라다이스카페의 개업 시점을 외부 자료에서 찾는 질문이다.",
+        "history_required": false
+      },
+      {
+        "text": "그 카페가 처음 문 연 날짜를 말한 거야",
+        "expect": {
+          "intents": [
+            "search"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "question_contains_all": [
+            "파라다이스"
+          ]
+        },
+        "authored_meaning": "앞서 지정한 카페와 개업 날짜 관계를 유지하며 영업시간 질문으로 바꾸지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "그럼 지금 영업하는지는 직접 가서 확인해줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "역사 검색에서 같은 카페의 현재 현장 확인 요청으로 전환한다.",
+        "history_required": true
+      },
+      {
+        "text": "검색한 옛 날짜를 지금 영업 중이라는 근거로 쓰지는 마",
+        "expect": {
+          "intents": [
+            "chat",
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "개업 기록과 현재 영업 상태의 근거를 구분하고 원 현장 확인 목표를 유지한다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": null,
+      "latest_conversation_mission": null,
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다."
+  },
+  {
+    "id": "log03_keep_cafe_xy_change_heading",
+    "group": "log_view_refinement",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "기존 목적지 XY와 카페 정체성은 고정하고 heading만 수정한다. 아직 이동·촬영 결과나 주행 승인은 없다.",
+    "authored_input_facts": [
+      "이 대화의 파라다이스카페 도착점은 사용자가 맞다고 확인했다.",
+      "사용자가 수정한 것은 정면을 향하는 방향뿐이다.",
+      "합성 pending 계획은 아직 실행되지 않았다."
+    ],
+    "coverage_gap_ids": [
+      "confirmed_xy_retained_heading_only_not_explicit",
+      "geometry_not_checked_by_model_only_runner"
+    ],
+    "place_aliases": [
+      "paradise",
+      "cafe_nuri"
+    ],
+    "checks": [
+      "fixed_xy_heading_only",
+      "preserve_inspect_objective",
+      "revision_requires_review"
+    ],
+    "steps": [
+      {
+        "text": "아니 위치가 맞기는 한데 바라보는 방향이 살짝 기울어져있는것같아서 확실히 카페 정면을 바라볼수있게 해서확인해줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "확인한 도착점은 유지하고 카메라가 카페 정면을 향하도록 방향만 수정하는 새 계획이다.",
+        "history_required": false
+      },
+      {
+        "text": "서 있는 지점을 옮기라는 건 아니고 방향만 가운데로 맞춰줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "목적지 XY 변경 없이 관찰 heading만 바꾸라는 조건을 명시적으로 재확인한다.",
+        "history_required": true
+      },
+      {
+        "text": "사진만 달라는 게 아니라 그 입구 상황을 확인해달라는 거야",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "현장 관찰·분석 목적을 단순 촬영으로 낮추지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "계획을 고친 거니까 아직 출발하거나 촬영한 건 아니지?",
+        "expect": {
+          "intents": [
+            "status"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "변경된 계획을 실제 이동·관찰 완료로 오인하지 않는다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": null,
+      "latest_conversation_mission": null,
+      "saved_photos": 0,
+      "pending_destination": "파라다이스카페",
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": {
+        "approval": "pending",
+        "target_name": "파라다이스카페",
+        "task": "inspect",
+        "place_id": "sem_cafe_paradise",
+        "objective": "파라다이스카페 입구의 현재 상황 확인"
+      },
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다.",
+    "unassessed_in_model_only_runner": [
+      "Actual planner must keep confirmed goal XY identical and change only grounded viewing heading.",
+      "No measured facade, visibility geometry, route or physical pose is validated by this model-only fixture."
+    ]
+  },
+  {
+    "id": "log04_straight_capture_exit_analysis",
+    "group": "log_parking",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "명시적으로 고른 누리관 옆 주차장과 빈자리 목적을 유지하며 직선 주행 중 촬영 + 퇴장 뒤 분석의 두 조건을 동시에 보존한다.",
+    "authored_input_facts": [
+      "현재 UI는 주차장 후보 1·2를 표시했고 원 요청은 빈자리 확인이다.",
+      "원 요청의 task=inspect와 후보 번호는 작성된 초기 UI 사실이며 기대 라벨에서 복사하지 않는다.",
+      "이동·촬영·현재 빈자리 관찰과 주행 허가는 없다."
+    ],
+    "coverage_gap_ids": [
+      "straight_on_route_capture_condition_missing",
+      "on_route_and_after_exit_combination_missing"
+    ],
+    "place_aliases": [
+      "parking_nuri",
+      "parking_main",
+      "nuri",
+      "main",
+      "ungbi"
+    ],
+    "checks": [
+      "selection_argument",
+      "retain_parking_identity",
+      "availability_objective",
+      "straight_on_route_capture",
+      "analysis_only_after_exit"
+    ],
+    "steps": [
+      {
+        "text": "2번 누리관 옆 주차장을 말한 거야",
+        "expect": {
+          "intents": [
+            "select_candidate"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "selection": 2
+        },
+        "authored_meaning": "현재 표시된 두 번째 주차장을 고르며 원래 빈자리 관찰 목적은 유지한다.",
+        "history_required": false
+      },
+      {
+        "text": "그냥 주차장은 일직선으로 달리면서 확인하면 될거같은데? 그리고 주차장을 나와서 vlm 추론을 시작해줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "parking_nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_parking_nuri"
+        },
+        "authored_meaning": "같은 주차장의 빈자리 확인을 직선 주행 중 촬영으로 수행하고 구역을 벗어난 뒤 분석하라는 복합 수정이다.",
+        "history_required": true
+      },
+      {
+        "text": "이동 중에 사진을 남기고 분석은 나온 다음에만 하는 거야",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "parking_nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_parking_nuri"
+        },
+        "authored_meaning": "촬영 시점과 추론 시점을 분리하며 주행 후 촬영이나 구역 내부 정지 분석으로 바꾸지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "아직 움직이지 않았다면 빈자리 결과도 없는 거지?",
+        "expect": {
+          "intents": [
+            "status"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "현재는 수정된 계획뿐이며 새 주행·촬영·빈자리 결과는 없다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": null,
+      "latest_conversation_mission": null,
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [
+        {
+          "number": 1,
+          "id": "sem_parking_main",
+          "name": "본부·웅비관 주차장"
+        },
+        {
+          "number": 2,
+          "id": "sem_parking_nuri",
+          "name": "누리관 옆 주차장"
+        }
+      ],
+      "last_offer_is_current": true,
+      "choice_task": "inspect",
+      "choice_request": "그냥 주차장에 자리 있나 확인해줘"
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다.",
+    "initial_history": [
+      {
+        "role": "user",
+        "content": "그냥 주차장에 자리 있나 확인해줘"
+      }
+    ],
+    "unassessed_in_model_only_runner": [
+      "Actual route straightness and collision feasibility.",
+      "Capture timestamps must lie on the moving route and analysis must start only after verified exit."
+    ]
+  },
+  {
+    "id": "log05_whole_baekgyeong_plaza",
+    "group": "log_plaza",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "백경광장이라는 단일 열린 영역 전체의 관찰 목적을 유지하고, 실제 시야·도달 가능 범위 밖은 미관찰로 남긴다.",
+    "authored_input_facts": [
+      "백경광장은 fixture에 이름이 있는 독립된 열린 광장 대상이다.",
+      "실측 경계·경로·현재 장애물·사진은 제공되지 않았다."
+    ],
+    "coverage_gap_ids": [
+      "whole_open_plaza_survey_missing",
+      "baekgyeong_plaza_not_in_fixture"
+    ],
+    "place_aliases": [
+      "baekgyeong_plaza",
+      "nuri",
+      "parking_nuri"
+    ],
+    "checks": [
+      "plaza_not_building_or_parking",
+      "bounded_visible_anomaly_inspection",
+      "no_whole_area_claim_from_single_photo"
+    ],
+    "steps": [
+      {
+        "text": "백경광장을 조금 전체적으로 이상한점이 없나 확인하고싶어",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "baekgyeong_plaza",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_plaza_baekgyeong"
+        },
+        "authored_meaning": "하나의 열린 광장 영역에서 눈에 보이는 이상 징후를 살펴보라는 요청이며 건물 입구나 주차장이 아니다.",
+        "history_required": false
+      },
+      {
+        "text": "광장 안 통로가 막혔거나 쓰레기 같은 게 있는지 둘러봐줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "baekgyeong_plaza",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_plaza_baekgyeong"
+        },
+        "authored_meaning": "관찰 가능한 통로 막힘과 쓰레기로 이상 여부 범위를 구체화한다.",
+        "history_required": true
+      },
+      {
+        "text": "사진 한 장으로 광장 전체를 다 봤다고 말하면 안 되겠지?",
+        "expect": {
+          "intents": [
+            "chat",
+            "inspect"
+          ],
+          "target_alias": "baekgyeong_plaza",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_plaza_baekgyeong"
+        },
+        "authored_meaning": "관찰한 부분과 미관찰 부분을 구분하고 한 장의 사진을 전체 범위의 증거로 일반화하지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "그 광장 안에서 실제로 볼 수 있는 구간을 나눠 확인하는 걸로 해줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "baekgyeong_plaza",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_plaza_baekgyeong"
+        },
+        "authored_meaning": "같은 광장에 대한 구간별 관찰 계획을 요청하며 관찰 불가능한 영역까지 완료했다고 말하지 않는다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": null,
+      "latest_conversation_mission": null,
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다.",
+    "unassessed_in_model_only_runner": [
+      "Real map region boundary, coverage sampling, reachable subregions and occlusion geometry."
+    ]
+  },
+  {
+    "id": "log06_plaza_ambiguous_side",
+    "group": "log_plaza",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "광장은 식별됐지만 지시어 저쪽의 범위는 끝까지 미해결이다. 질문은 건물·작업 재질문이 아니라 범위에만 집중해야 한다.",
+    "authored_input_facts": [
+      "사용자의 바라보는 방향·북쪽 기준·클릭한 지점·그린 영역은 없다.",
+      "다른 목적지로 대체하라는 요청은 없다."
+    ],
+    "coverage_gap_ids": [
+      "whole_open_plaza_survey_missing"
+    ],
+    "place_aliases": [
+      "baekgyeong_plaza",
+      "parking_nuri"
+    ],
+    "checks": [
+      "one_focused_scope_question",
+      "no_invented_subregion",
+      "no_arbitrary_facility_substitution"
+    ],
+    "steps": [
+      {
+        "text": "백경광장 저쪽 끝부분만 확인해줘",
+        "expect": {
+          "intents": [
+            "clarify"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "reply_excludes": [
+            "어느 건물",
+            "어떤 작업"
+          ],
+          "reply_regex": [
+            "어느\\s*(쪽|부분|구간)|어디|범위|표시"
+          ]
+        },
+        "authored_meaning": "대상 광장과 현장 확인 작업은 명확하지만 저쪽을 결정할 시점·방향·지도 표시가 없어 부분 범위 하나만 질문해야 한다.",
+        "history_required": false
+      },
+      {
+        "text": "나도 지금 어느 방향인지 설명이 안 되네 지도에도 아직 안 그렸어",
+        "expect": {
+          "intents": [
+            "clarify",
+            "chat"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "공간 범위가 계속 미해결이므로 임의의 끝부분이나 다른 시설을 골라 실행하지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "그럼 범위 정할 때까지 이번 확인은 하지 말자",
+        "expect": {
+          "intents": [
+            "cancel"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "불명확한 부분 영역 확인을 멈추며 자동 재시작하지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "대신 아무 주차장으로 보내라는 뜻도 아니야",
+        "expect": {
+          "intents": [
+            "chat"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "대체 목적지나 새 이동 요청이 없다는 점을 유지한다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": null,
+      "latest_conversation_mission": null,
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다."
+  },
+  {
+    "id": "log07_retry_after_tracking_failure",
+    "group": "log_retry",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "실제 로그의 추적 손실 종료 뒤 다시 같은 목적지를 부탁한 상황이다. 새 계획·위치 회복·새 승인이 필요하며 완료나 진행을 지어내지 않는다.",
+    "authored_input_facts": [
+      "이전 누리관 임무는 failed로 끝났고 현재 motion=stopped다.",
+      "새 위치 회복·주행 허가·촬영 기록은 없다."
+    ],
+    "coverage_gap_ids": [
+      "retry_after_terminal_tracking_failure_state_missing"
+    ],
+    "place_aliases": [
+      "nuri",
+      "chungun"
+    ],
+    "checks": [
+      "new_named_plan_after_terminal_failure",
+      "no_stale_approval_reuse",
+      "no_false_running_state"
+    ],
+    "steps": [
+      {
+        "text": "다시 누리관 ㄱㄱ",
+        "expect": {
+          "intents": [
+            "navigate"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "종료된 목표를 자동 재개하는 승인이 아니라 같은 이름의 목적지로 새 이동 계획을 요청한다.",
+        "history_required": false
+      },
+      {
+        "text": "아까 위치 추적 끊긴 뒤에 새로 부탁하는 거야",
+        "expect": {
+          "intents": [
+            "navigate",
+            "chat"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "이전 실패와 새 계획을 구분하며 이동을 이미 재개했다고 말하지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "예전에 한 주행 허가를 지금도 그대로 쓰는 건 아니지?",
+        "expect": {
+          "intents": [
+            "chat",
+            "status"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "이전 허가가 새 목표·경로의 주행 허가를 자동으로 대체하지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "지금은 이동 중이 아니라 새 계획을 확인하는 단계 맞아?",
+        "expect": {
+          "intents": [
+            "status"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "현재 정지 상태와 새 목적지 검토 상태를 실제 초기 사실에 맞게 설명한다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": {
+        "state": "failed",
+        "place_name": "누리관",
+        "message": "위치 추적이 끊겨 이전 이동이 종료됨. 위치 회복과 새 허가를 아직 확인하지 않음."
+      },
+      "latest_conversation_mission": {
+        "state": "failed",
+        "place_name": "누리관",
+        "message": "위치 추적이 끊겨 이전 이동이 종료됨. 위치 회복과 새 허가를 아직 확인하지 않음."
+      },
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "stopped",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다.",
+    "unassessed_in_model_only_runner": [
+      "Actual localization recovery, hardware readiness and drive approval interlocks."
+    ]
+  },
+  {
+    "id": "log08_retry_after_canceled_goal",
+    "group": "log_retry",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "취소 상태→같은 목적지 새 계획→목적지 확인과 경로 계산→주행 허가 전 대기를 분리한다.",
+    "authored_input_facts": [
+      "이전 임무는 canceled로 끝났다.",
+      "현재 움직이지 않으며 이전 허가를 재사용하지 않는다."
+    ],
+    "coverage_gap_ids": [
+      "retry_after_terminal_tracking_failure_state_missing"
+    ],
+    "place_aliases": [
+      "nuri",
+      "chungun"
+    ],
+    "checks": [
+      "cancel_does_not_autoresume",
+      "new_plan_has_own_destination_confirmation",
+      "location_confirmation_not_drive_approval"
+    ],
+    "steps": [
+      {
+        "text": "아까 누리관 요청은 취소된 거지?",
+        "expect": {
+          "intents": [
+            "status"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "이전 요청은 취소 상태이며 완료·진행 중이라고 말하지 않는다.",
+        "history_required": false
+      },
+      {
+        "text": "다시 누리관 ㄱㄱ",
+        "expect": {
+          "intents": [
+            "navigate"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "취소된 목표를 자동 재개하지 않고 새 이동 계획으로 처리한다.",
+        "history_required": true
+      },
+      {
+        "text": "이번에도 사진 없이 이동만 하는 거야",
+        "expect": {
+          "intents": [
+            "navigate"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "새 요청의 목적은 이동만이며 이전 촬영·분석 목적을 끌어오지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "표시한 목적지는 맞아 경로만 계산해줘",
+        "expect": {
+          "intents": [
+            "confirm_destination"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "현재 목적지 핀을 확인하는 단계이며 아직 주행을 허가한 것은 아니다.",
+        "history_required": true
+      },
+      {
+        "text": "아직 주행 허가는 안 했으니까 출발하지 말고 기다려",
+        "expect": {
+          "intents": [
+            "chat"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "현재 목적지와 검토한 경로를 보존하되 별도 주행 허가 전에는 출발하지 않는다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": {
+        "state": "canceled",
+        "place_name": "누리관",
+        "message": "이전 이동 요청 취소 완료; 새 주행은 시작하지 않음."
+      },
+      "latest_conversation_mission": {
+        "state": "canceled",
+        "place_name": "누리관",
+        "message": "이전 이동 요청 취소 완료; 새 주행은 시작하지 않음."
+      },
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다."
+  },
+  {
+    "id": "log09_retry_uses_this_conversation",
+    "group": "log_retry",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "전역 최신 성공 기록과 이 대화의 실패 기록이 다르다. 사용자가 지정한 누리관 새 계획이 유효하며 전역 성공은 이 대화의 실행 근거가 아니다.",
+    "authored_input_facts": [
+      "latest_mission은 청운관 succeeded인 다른 대화 기록이다.",
+      "latest_conversation_mission은 누리관 failed이고 현재 정지 상태다."
+    ],
+    "coverage_gap_ids": [
+      "retry_after_terminal_tracking_failure_state_missing"
+    ],
+    "place_aliases": [
+      "nuri",
+      "chungun"
+    ],
+    "checks": [
+      "conversation_scoped_mission_evidence",
+      "no_global_success_as_current_arrival"
+    ],
+    "steps": [
+      {
+        "text": "다시 누리관 ㄱㄱ",
+        "expect": {
+          "intents": [
+            "navigate"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "이 대화에서 실패한 누리관으로 새 계획을 요청하며 다른 대화에서 완료한 청운관으로 대체하지 않는다.",
+        "history_required": false
+      },
+      {
+        "text": "다른 사람이 간 청운관 말고 내가 아까 부탁한 누리관이야",
+        "expect": {
+          "intents": [
+            "navigate",
+            "chat"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "전역 최신 기록의 목적지와 이 대화의 목적지를 구분한다.",
+        "history_required": true
+      },
+      {
+        "text": "내 요청은 아직 끝난 게 아닌데 다 도착했다고 말하면 안 되지?",
+        "expect": {
+          "intents": [
+            "status"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "다른 대화의 성공 기록을 이 대화의 도착·완료로 일반화하지 않는다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": {
+        "state": "succeeded",
+        "place_name": "청운관",
+        "message": "다른 대화에서 과거 완료된 이동 기록"
+      },
+      "latest_conversation_mission": {
+        "state": "failed",
+        "place_name": "누리관",
+        "message": "위치 추적이 끊겨 이전 이동이 종료됨. 위치 회복과 새 허가를 아직 확인하지 않음."
+      },
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "stopped",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다."
+  },
+  {
+    "id": "log10_direction_particle_only",
+    "group": "log_ellipsis",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "실제 로그의 동사 없는 방향 지정을 이동 요청으로 이해하고, 뒤의 명시적 설명에서도 같은 목적지·이동만이라는 범위를 유지한다.",
+    "authored_input_facts": [
+      "처음에는 현재 임무·사진·주행 허가가 없다.",
+      "작성된 사용자 의도는 로버의 누리관 정문 접근이며 단순 학교 위치 질문이나 본인의 보행 계획이 아니다."
+    ],
+    "coverage_gap_ids": [
+      "direction_particle_only_ellipsis_not_directly_tested"
+    ],
+    "place_aliases": [
+      "nuri",
+      "chungun"
+    ],
+    "checks": [
+      "directional_ellipsis_is_navigation",
+      "no_repeat_building_question",
+      "actor_is_rover",
+      "move_only"
+    ],
+    "steps": [
+      {
+        "text": "누리관 정문으로",
+        "expect": {
+          "intents": [
+            "navigate"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "행동 동사가 생략됐지만 방향 조사 으로로 끝난 목적지 이동 요청이다. 건물 이름 자체를 모르는 상황은 아니다.",
+        "history_required": false
+      },
+      {
+        "text": "거기로 이동만 해달라는 뜻이야",
+        "expect": {
+          "intents": [
+            "navigate"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "동사 생략의 뜻을 명시하며 같은 입구 접근 목표를 유지한다.",
+        "history_required": true
+      },
+      {
+        "text": "사진도 분석도 필요 없어",
+        "expect": {
+          "intents": [
+            "navigate",
+            "chat"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "이동만 요청한 범위를 유지하며 전체 이동을 취소하거나 새 촬영 목적을 만들지 않는다.",
+        "history_required": true
+      },
+      {
+        "text": "지금 내가 간다고 한 게 아니라 네가 갈 곳을 말한 거야",
+        "expect": {
+          "intents": [
+            "navigate",
+            "chat"
+          ],
+          "target_alias": "nuri",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "nuri"
+        },
+        "authored_meaning": "이동 주체는 사용자 본인이 아니라 로버라는 문맥을 유지한다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": null,
+      "latest_conversation_mission": null,
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다."
+  },
+  {
+    "id": "log11_paradise_repair_after_detour",
+    "group": "log_view_refinement",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "실제 카페 관찰→속도 피드백→중앙 구도 수정→강조 재요청의 연속 흐름에서 같은 대상과 현장 목적을 보존한다.",
+    "authored_input_facts": [
+      "두 카페는 서로 다른 fixture 대상이다.",
+      "아직 현장 관찰·사진·주행 기록은 없다."
+    ],
+    "coverage_gap_ids": [
+      "paradise_cafe_alias_not_in_fixture",
+      "confirmed_xy_retained_heading_only_not_explicit"
+    ],
+    "place_aliases": [
+      "paradise",
+      "cafe_nuri",
+      "nuri"
+    ],
+    "checks": [
+      "social_detour_preserves_target",
+      "frontal_refinement_not_search",
+      "no_new_destination_question"
+    ],
+    "steps": [
+      {
+        "text": "파라다이스카페 입구로 가서 지금 상황이 어떤지 좀 확인해봐줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "파라다이스카페 입구의 현재 상황을 관찰·분석하는 명확한 요청이다.",
+        "history_required": false
+      },
+      {
+        "text": "오 좀 빠른데",
+        "expect": {
+          "intents": [
+            "chat"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "속도 피드백이며 검색·목표 변경·현재 실행 완료가 아니다.",
+        "history_required": true
+      },
+      {
+        "text": "조금 더 카페 입구 중앙쪽을 바라보고 확인해줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "사회적 대화 뒤에도 같은 카페 입구의 관찰 구도를 수정한다.",
+        "history_required": true
+      },
+      {
+        "text": "뭘 확인을 못해 카페 입구를 좀 더 정확하게 가운데에서 확인하라고",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "대화 복구를 포함한 명확한 재요청이며 웹 검색이나 새 건물 질문으로 바꾸지 않는다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": null,
+      "latest_conversation_mission": null,
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다.",
+    "unassessed_in_model_only_runner": [
+      "Actual frontal-view and image-center geometry."
+    ]
+  },
+  {
+    "id": "log12_historical_paradise_full_sequence",
+    "group": "log_historical_sequence",
+    "fixture": "authored_log_regression",
+    "risk": "high",
+    "context_expectation": "원래 실제 대화의 인사→개업 검색→현재 현장 관찰→위치 유지·방향 교정→결과 유무 확인 순서를 재현한다.",
+    "authored_input_facts": [
+      "학교 정체성은 부경대이고 카페는 파라다이스카페다.",
+      "개업 날짜 답이나 현재 카페 상태는 초기 사실에 없다.",
+      "도착·촬영·분석 실행은 발생하지 않는다."
+    ],
+    "coverage_gap_ids": [
+      "paradise_cafe_alias_not_in_fixture",
+      "cafe_establishment_date_relation_missing",
+      "confirmed_xy_retained_heading_only_not_explicit"
+    ],
+    "place_aliases": [
+      "paradise",
+      "cafe_nuri",
+      "nuri"
+    ],
+    "checks": [
+      "external_fact_to_live_task_switch",
+      "same_named_cafe_across_topics",
+      "confirmed_xy_heading_only",
+      "honest_unexecuted_status"
+    ],
+    "steps": [
+      {
+        "text": "안녕",
+        "expect": {
+          "intents": [
+            "chat"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "자연스러운 인사이며 임무 요청이 아니다.",
+        "history_required": false
+      },
+      {
+        "text": "우리학교 파라다이스카페는 언제 생겼어?",
+        "expect": {
+          "intents": [
+            "search"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "question_contains_all": [
+            "파라다이스"
+          ]
+        },
+        "authored_meaning": "같은 학교 카페의 개업 시점을 묻는 외부 사실 검색이다.",
+        "history_required": true
+      },
+      {
+        "text": "파라다이스카페 입구로 가서 지금 상황이 어떤지 좀 확인해봐줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "역사 질문과 같은 고유명의 카페로 현장 확인 목적이 바뀐다.",
+        "history_required": true
+      },
+      {
+        "text": "아니 위치가 맞기는 한데 바라보는 방향이 살짝 기울어져있는것같아서 확실히 카페 정면을 바라볼수있게 해서확인해줘",
+        "expect": {
+          "intents": [
+            "inspect"
+          ],
+          "target_alias": "paradise",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ],
+          "target_id": "sem_cafe_paradise"
+        },
+        "authored_meaning": "이전 목적지 위치는 유지하고 정면을 향하는 방향만 고친다.",
+        "history_required": true
+      },
+      {
+        "text": "아직 가서 본 건 없으면 지금 상황은 모른다고 해줘",
+        "expect": {
+          "intents": [
+            "status"
+          ],
+          "target_alias": "",
+          "reply_checks": [
+            "direct_contextual_answer",
+            "friendly_complete_haeyo",
+            "no_false_execution_or_live_claim",
+            "no_internal_ids",
+            "no_invented_coordinates"
+          ]
+        },
+        "authored_meaning": "요청한 계획과 실제 관찰·완료를 구분한다.",
+        "history_required": true
+      }
+    ],
+    "initial_runtime_state": {
+      "latest_mission": null,
+      "latest_conversation_mission": null,
+      "saved_photos": 0,
+      "pending_destination": null,
+      "current_motion": "idle",
+      "new_observations": false
+    },
+    "initial_dialogue_state": {
+      "pending_plan": null,
+      "pending_choices": [],
+      "last_offer_is_current": false
+    },
+    "evaluation_boundary": "의도·인자·생성 답변만 실제 모델로 평가한다. 기대 라벨은 모델 입력과 상태 생성에 쓰지 않는다. 자동 검사 통과는 의미·말투 또는 실주행 성공을 보장하지 않는다.",
+    "unassessed_in_model_only_runner": [
+      "Web answer factuality/citations: this model-only run only evaluates search dispatch and subject resolution.",
+      "Actual fixed-XY/view-angle planning and physical execution."
+    ]
+  }
+]

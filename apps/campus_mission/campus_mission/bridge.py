@@ -26,8 +26,13 @@ class RosBridge:
             while True:
                 msg = self.pipe.recv()
                 if 'state' in msg:
-                    self.state = msg['state']
-                    continue
+                    # A command acknowledgement includes the telemetry that
+                    # confirmed it. Publish that BEFORE waking its awaiter.
+                    # An older timer snapshot must not undo that handoff.
+                    if msg['state'].get('status_monotonic', 0) >= self.state.get('status_monotonic', 0):
+                        self.state = msg['state']
+                    if 'id' not in msg:
+                        continue
                 with self.lock:
                     future = self.pending.pop(msg['id'], None)
                 if future and not future.done():
@@ -58,6 +63,15 @@ class RosBridge:
             self.pipe.send({'id': key, 'op': op, 'args': kwargs})
         try:
             return await asyncio.wait_for(asyncio.wrap_future(f), timeout)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            if op == 'plan' and self.process.is_alive():
+                # Cancel the ROS action as well as the HTTP-side awaiter.
+                with self.lock:
+                    try:
+                        self.pipe.send({'op': 'cancel_rpc', 'target': key})
+                    except (BrokenPipeError, EOFError, OSError):
+                        pass
+            raise
         finally:
             with self.lock:
                 self.pending.pop(key, None)

@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 import yaml
+from .map_display import build_display
 
 
 class Pose(BaseModel):
@@ -41,7 +42,7 @@ class Place(BaseModel):
 
 
 class Catalog:
-    def __init__(self, map_yaml, places_file):
+    def __init__(self, map_yaml, places_file, *, render_assets=True):
         self.map_yaml = Path(map_yaml).expanduser().resolve()
         self.path = Path(places_file).expanduser().resolve()
         self.lock = threading.RLock()
@@ -57,16 +58,24 @@ class Catalog:
         header = {k: meta.get(k, default) for k, default in (
             ('resolution', None), ('origin', None), ('negate', 0),
             ('occupied_thresh', .65), ('free_thresh', .196), ('mode', 'trinary'))}
-        self.fingerprint = hashlib.sha256(json.dumps(header, sort_keys=True).encode()
-                                          + self.image.tobytes()).hexdigest()
-        a = np.array(self.image)
-        prob = a / 255. if meta.get('negate', 0) else (255 - a) / 255.
-        self.occupancy = np.where(prob > meta['occupied_thresh'], 100,
-                                 np.where(prob < meta['free_thresh'], 0, -1)).astype(np.int8)
+        pixels = np.asarray(self.image)
+        digest = hashlib.sha256(json.dumps(header, sort_keys=True).encode())
+        digest.update(pixels)
+        self.fingerprint = digest.hexdigest()
+        # The source is an 8-bit grayscale map. Classify each possible value
+        # once, keeping the exact threshold comparisons at both boundaries.
+        levels = np.arange(256, dtype=np.uint8)
+        prob = levels / 255. if meta.get('negate', 0) else (255 - levels) / 255.
+        occupancy = np.where(prob > meta['occupied_thresh'], 100,
+                             np.where(prob < meta['free_thresh'], 0, -1)).astype(np.int8)
+        self.occupancy = occupancy[pixels]
         self.grid_hash = hashlib.sha256(np.flipud(self.occupancy).tobytes()).hexdigest()
-        buf = io.BytesIO()
-        self.image.save(buf, format='PNG')
-        self.png = buf.getvalue()
+        self.png, self.display_png, self.display = b'', b'', {}
+        if render_assets:
+            buf = io.BytesIO()
+            self.image.save(buf, format='PNG')
+            self.png = buf.getvalue()
+            self.display_png, self.display = build_display(self)
         self.map_id = self.map_yaml.parent.name
         self.places = {}
         if self.path.exists():
@@ -80,6 +89,8 @@ class Catalog:
                 if p.id in self.places:
                     raise ValueError('중복 장소 ID')
                 self.places[p.id] = p
+        from .semantic import SemanticStore
+        self.semantic = SemanticStore(self)
 
     def world_to_pixel(self, pose):
         dx, dy = pose.x-self.origin[0], pose.y-self.origin[1]
@@ -100,6 +111,7 @@ class Catalog:
             return {'map_id': self.map_id, 'fingerprint': self.fingerprint,
                     'frame_id': 'map', 'width': self.width, 'height': self.height,
                     'resolution': self.resolution, 'origin': self.origin,
+                    'display': self.display,
                     'places': [p.model_dump() for p in self.places.values()]}
 
     def save(self, place):
@@ -107,13 +119,25 @@ class Catalog:
         with self.lock:
             updated = dict(self.places)
             updated[place.id] = place
-            data = {'map_id': self.map_id, 'map_fingerprint': self.fingerprint,
-                    'frame_id': 'map', 'places': [p.model_dump() for p in updated.values()]}
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            temp = self.path.with_suffix('.yaml.tmp')
-            temp.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
-            os.replace(temp, self.path)
-            self.places = updated
+            self._persist(updated)
+
+    def delete(self, place_id):
+        with self.lock:
+            if place_id not in self.places:
+                raise KeyError(place_id)
+            updated = dict(self.places)
+            del updated[place_id]
+            self._persist(updated)
+
+    def _persist(self, updated):
+        # Keep an empty catalog on disk too, so deleted seed places stay deleted.
+        data = {'map_id': self.map_id, 'map_fingerprint': self.fingerprint,
+                'frame_id': 'map', 'places': [p.model_dump() for p in updated.values()]}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix('.yaml.tmp')
+        temp.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False))
+        os.replace(temp, self.path)
+        self.places = updated
 
 
 def path_score(path):

@@ -1,5 +1,7 @@
 [Unit]
 Description=Campus rover web and mission service
+Wants=campus-ai.service
+After=campus-ai.service
 StartLimitIntervalSec=0
 
 [Service]
