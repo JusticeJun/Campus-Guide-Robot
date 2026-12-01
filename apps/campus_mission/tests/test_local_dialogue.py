@@ -395,3 +395,28 @@ def test_model_resolves_a_plan_edit_before_closing_the_offer(config,initial,repl
         assert result['place_id']==replacement['target']
         assert len(seen)==2 and seen[1]['_stream_reply'] is False
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('kind, text, task', [
+    ('search', '첫 유인 달 착륙 연도', 'search'),
+    ('clarify', '유인 착륙과 무인 착륙 중 무엇을 말씀하시나요?', 'chat'),
+    ('creative', '2147년의 작은 달 기지에서 이야기가 시작됐어요.', 'chat'),
+])
+def test_unverified_date_requires_scope_before_display(kind, text, task):
+    ai = AI()
+    seen = []
+    async def request(payload):
+        seen.append(payload)
+        if 'tools' in payload:
+            args = dict(intent='chat', target='', objective='', reply='1969년에 착륙했어요.')
+            return {'output':[{'type':'function_call', 'name':'propose_mission',
+                               'arguments':json.dumps(args)}]}
+        assert payload['text']['format']['name'] == 'fact_scope'
+        return {'output':[{'type':'message','content':[{'type':'output_text',
+                'text':json.dumps({'kind':kind, 'text':text})}]}]}
+    ai.request = request
+    prompt = '달 착륙을 주제로 미래 소설 한 문장만 써줘.' if kind == 'creative' else '첫 달 착륙이 언제야?'
+    result = asyncio.run(ai._interpret(prompt, []))
+    assert len(seen) == 2 and result['task'] == task
+    assert result['question' if task == 'search' else 'reply'] == text
+    assert '1969' not in result['reply']

@@ -51,4 +51,3 @@ def observation_tree(source, data_dir, *, through, transit_suffix, precise_trans
             temporary.write_bytes(tree_bytes)
             temporary.replace(path)
     return str(path)
-
