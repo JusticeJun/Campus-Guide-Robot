@@ -533,10 +533,12 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
         pump(1.)
         request = NavigateThroughPoses.Goal()
         for x in (2., 6.):
-            p = PoseStamped();p.header.frame_id = 'map'
+            p = PoseStamped()
+            p.header.frame_id = 'map'
             p.pose.position.x, p.pose.orientation.w = x, 1.
             request.poses.append(p)
-        plans.clear();commands.clear()
+        plans.clear()
+        commands.clear()
         future = through.send_goal_async(request)
         pump(2.)
         assert future.done() and future.result().accepted
@@ -546,14 +548,18 @@ def test_real_tree_plans_around_obstacles_and_supports_planned_gear_changes(monk
         assert any(m.linear.x > .01 for m in commands)
         navigation_ready = False
         pump(1.)
-        commands.clear();pump(.5)
+        commands.clear()
+        pump(.5)
         assert not any(abs(m.linear.x) > .01 for m in commands)
         navigation_ready = True
-        plans.clear();commands.clear();pump(2.)
+        plans.clear()
+        commands.clear()
+        pump(2.)
         assert not through_result.done()
         assert plans, 'Waypoint recovery must also replace the invalidated plan'
         assert any(m.linear.x > .01 for m in commands)
-        handle.cancel_goal_async();pump(.5)
+        handle.cancel_goal_async()
+        pump(.5)
         assert through_result.done() and through_result.result().status == 5
         handle = None
         through.destroy()

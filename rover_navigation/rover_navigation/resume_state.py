@@ -1,4 +1,5 @@
-"""Single-use stationary AI handoff, separate from ordinary startup hints.
+"""
+Single-use stationary AI handoff, separate from ordinary startup hints.
 
 Scan agreement checks that the local scene stayed put; it is not global place
 recognition. Ambiguous/open scenes fail closed to normal RTAB localization.
@@ -20,7 +21,7 @@ def boot_id():
 def scan_signature(msg):
     n = len(msg.ranges)
     if (n < 96 or not all(math.isfinite(v) for v in
-                         (msg.angle_min, msg.angle_increment, msg.range_min, msg.range_max))
+                          (msg.angle_min, msg.angle_increment, msg.range_min, msg.range_max))
             or msg.angle_increment <= 0 or msg.range_max <= msg.range_min):
         return None
     # RPLidar may report a different ray count on successive revolutions.
@@ -32,10 +33,18 @@ def scan_signature(msg):
                       for turn in (-1, 0, 1)]
         index = next((i for i in candidates if 0 <= i < n), None)
         values.append(float(msg.ranges[index]) if index is not None else float('nan'))
-    return {'frame': msg.header.frame_id,
-            'angles': angles,
-            'ranges': [v if math.isfinite(v) and max(.2, msg.range_min) <= v < min(8., msg.range_max)
-                       else None for v in values]}
+    return {
+        'frame': msg.header.frame_id,
+        'angles': angles,
+        'ranges': [
+            (
+                v
+                if math.isfinite(v) and max(0.2, msg.range_min) <= v < min(8.0, msg.range_max)
+                else None
+            )
+            for v in values
+        ],
+    }
 
 
 def observable_scan(signature):

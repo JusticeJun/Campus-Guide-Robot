@@ -138,35 +138,37 @@ def test_rejected_lidar_interval_is_not_zero_speed_or_an_interpolation_bridge():
     for i in range(21, 41):
         stamp = START+i*STEP
         detector.record('visual', stamp, .30, .1)
-        if i in (25,26):
+        if i in (25, 26):
             detector.omit('lidar', stamp)
         elif i == 27:
             # A longer accepted average overlaps previously discarded timestamps.
             detector.record('lidar', stamp, .03, .3)
         else:
             detector.record('lidar', stamp, .03, .1)
-    assert detector.travel(START+2_000_000_000,START+4_000_000_000)[:2] == pytest.approx((.54,.054))
+    assert detector.travel(START + 2_000_000_000, START + 4_000_000_000)[:2] == pytest.approx(
+        (0.54, 0.054)
+    )
     # Camera dropout invalidates all previously accumulated visual evidence.
-    detector.omit('visual',START+41*STEP)
-    assert not detector.uncertain_lidar(True,.2)
+    detector.omit('visual', START+41*STEP)
+    assert not detector.uncertain_lidar(True, .2)
 
 
 @pytest.mark.parametrize('invalid', [0., -.1, math.nan, math.inf, .6])
 def test_unusable_camera_interval_cannot_trigger_weighting(invalid):
     detector = ForwardTravelConsistency()
     for i in range(41):
-        feed(detector,i,.30,.03)
+        feed(detector, i, .30, .03)
     assert not detector.record('visual', START+41*STEP, .3, invalid)
-    assert not detector.uncertain_lidar(True,.2)
+    assert not detector.uncertain_lidar(True, .2)
 
 
 def test_overlapping_reports_do_not_count_the_same_span_twice():
     detector = ForwardTravelConsistency()
-    for i in range(1,21):
+    for i in range(1, 21):
         stamp = START+i*STEP
-        detector.record('visual',stamp,.3,.15)
-        detector.record('lidar',stamp,.02,.2)
-    assert detector.travel(START, START+20*STEP)[:2] == pytest.approx((.60,.04))
+        detector.record('visual', stamp, .3, .15)
+        detector.record('lidar', stamp, .02, .2)
+    assert detector.travel(START, START+20*STEP)[:2] == pytest.approx((.60, .04))
 
 
 @pytest.mark.parametrize('first_lidar_after_gap,expected', [(23, True), (24, False)])

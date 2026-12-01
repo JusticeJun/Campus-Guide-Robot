@@ -70,7 +70,9 @@ def test_mavros_command_uses_body_forward_velocity_and_yaw_rate():
 def test_adapter_watchdog_expires_without_replaying_last_motion(monkeypatch):
     node = object.__new__(PixhawkCommandAdapter)
     now, outputs = [10.0], []
-    monkeypatch.setattr('rover_navigation.pixhawk_command_adapter_node.time.monotonic', lambda: now[0])
+    monkeypatch.setattr(
+        'rover_navigation.pixhawk_command_adapter_node.time.monotonic', lambda: now[0]
+    )
     node.acceleration_limiter = AccelerationLimiter()
     node.get_clock = lambda: SimpleNamespace(now=lambda: Time(seconds=now[0]))
     node.get_parameter = lambda key: SimpleNamespace(
@@ -101,7 +103,9 @@ def test_adapter_watchdog_expires_without_replaying_last_motion(monkeypatch):
 def test_adapter_invalid_command_immediately_discards_previous_motion(invalid, monkeypatch):
     node = object.__new__(PixhawkCommandAdapter)
     now, outputs = [10.0], []
-    monkeypatch.setattr('rover_navigation.pixhawk_command_adapter_node.time.monotonic', lambda: now[0])
+    monkeypatch.setattr(
+        'rover_navigation.pixhawk_command_adapter_node.time.monotonic', lambda: now[0]
+    )
     node.acceleration_limiter = AccelerationLimiter()
     node.acceleration_limiter.step(0., 0., 9.9)
     node.get_clock = lambda: SimpleNamespace(now=lambda: Time(seconds=now[0]))

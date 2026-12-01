@@ -56,6 +56,11 @@ from rover_navigation.lidar_navigation import (
 )
 
 
+# Launch-inspection tools import these helpers from this module.
+__all__ = ['generate_launch_description', 'configure_planner_search',
+           'apply_turning_geometry', 'cache_static_planner_heuristic']
+
+
 def setup_navigation(context):
     def value(name):
         return LaunchConfiguration(name).perform(context)
@@ -152,7 +157,9 @@ def setup_navigation(context):
             ) if last_localization_hint_file else ('', '')
         if not startup_pose:
             startup_pose, startup_message = load_startup_pose(
-                Path(profile_path).parent / 'startup_pose.yaml', profile['database'], profile['map']
+                Path(profile_path).parent / 'startup_pose.yaml',
+                profile['database'],
+                profile['map'],
             )
     if (
         needs_route
@@ -167,8 +174,11 @@ def setup_navigation(context):
         needs_route=needs_route, fused=fused, externalnav=externalnav)
     footprint, footprint_padding = shared_footprint(nav_params)
     share = get_package_share_directory('rover_navigation')
-    session = (Path(os.environ['CAMPUS_FIELD_SESSION']) if os.environ.get('CAMPUS_FIELD_SESSION')
-               else Path(value('log_root')).expanduser() / datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+    session = (
+        Path(os.environ['CAMPUS_FIELD_SESSION'])
+        if os.environ.get('CAMPUS_FIELD_SESSION')
+        else Path(value('log_root')).expanduser() / datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+    )
     session.mkdir(parents=True, exist_ok=True)
     (session / 'profile.resolved.yaml').write_text(yaml.safe_dump(profile))
     (session / 'run.yaml').write_text(
@@ -272,7 +282,10 @@ def setup_navigation(context):
                     executable='external_navigation',
                     name='external_navigation',
                     output='screen',
-                    parameters=[external_config, {'transmit': transmit == 'true', 'integrated_pose': fused}],
+                    parameters=[
+                        external_config,
+                        {'transmit': transmit == 'true', 'integrated_pose': fused},
+                    ],
                     remappings=health_remaps,
                 )
             )
@@ -479,7 +492,9 @@ def setup_navigation(context):
         if scan_map:
             rtab_args['args'] += registration_arguments()
         elif odom_choice == 'camera':
-            rtab_args['args'] += ' --Reg/Strategy 0 --Reg/Force3DoF true --RGBD/ProximityPathMaxNeighbors 0'
+            rtab_args[
+                'args'
+            ] += ' --Reg/Strategy 0 --Reg/Force3DoF true --RGBD/ProximityPathMaxNeighbors 0'
         # Apply after the map's pinned arguments, which were captured for mapping.
         rtab_args['args'] += localization_arguments()
         # A seeded subset is enabled only after the asynchronous preparation
@@ -543,7 +558,8 @@ def setup_navigation(context):
                 return [EmitEvent(event=Shutdown(reason='localization memory preparation failed'))]
             report = json.loads(memory_report.read_text())
             if memory_mode == 'global' and not report['seeded']:
-                return [EmitEvent(event=Shutdown(reason='bounded localization checkpoint unavailable'))]
+                return [EmitEvent(event=Shutdown(
+                    reason='bounded localization checkpoint unavailable'))]
             # IncludeLaunchDescription captured its launch arguments at creation.
             # Build it after preparation so native startup sees the chosen set.
             if report['seeded']:
@@ -552,7 +568,8 @@ def setup_navigation(context):
                     if parallel_dictionary:
                         # Let the second matching worker sleep between batches on the Jetson.
                         localization_native_environment.append(SetEnvironmentVariable(
-                            'OMP_WAIT_POLICY', EnvironmentVariable('OMP_WAIT_POLICY', default_value='PASSIVE')
+                            'OMP_WAIT_POLICY', EnvironmentVariable(
+                                'OMP_WAIT_POLICY', default_value='PASSIVE')
                         ))
                 except ValueError as exc:
                     reason = str(exc)
@@ -686,8 +703,12 @@ def setup_navigation(context):
                         {
                             'goal_source': 'route' if needs_route else 'nav2',
                             'require_externalnav': externalnav,
-                            'maximum_reverse_speed_m_s': MAXIMUM_REVERSE_SPEED if lidar_obstacles else 0.0,
-                            'maximum_reverse_travel_m': 2.0 if odom_choice == 'camera' and lidar_obstacles else 0.0,
+                            'maximum_reverse_speed_m_s': (
+                                MAXIMUM_REVERSE_SPEED if lidar_obstacles else 0.0
+                            ),
+                            'maximum_reverse_travel_m': (
+                                2.0 if odom_choice == 'camera' and lidar_obstacles else 0.0
+                            ),
                             # Normal navigation trusts native RTAB registration once,
                             # then tracks live odometry/TF. Research verdicts do not gate it.
                             'enable_coarse_hint_handoff': False,
@@ -703,7 +724,9 @@ def setup_navigation(context):
                                 .get('ros__parameters', {})
                                 .get('stable_duration_s', 3.0)
                             ),
-                            'occupancy_topic': '/navigation/route_map' if needs_route else '/map',
+                            'occupancy_topic': (
+                                '/navigation/route_map' if needs_route else '/map'
+                            ),
                             'footprint': json.dumps(footprint),
                             'footprint_padding': float(footprint_padding),
                         },
@@ -764,10 +787,13 @@ def setup_navigation(context):
                     output='screen',
                     parameters=[
                         {
-                            'cmd_vel_topic': ('/cmd_vel_vehicle' if lidar_obstacles
-                                              else '/cmd_vel_guarded'),
+                            'cmd_vel_topic': (
+                                '/cmd_vel_vehicle' if lidar_obstacles else '/cmd_vel_guarded'
+                            ),
                             'maximum_speed_m_s': MAXIMUM_FORWARD_SPEED,
-                            'maximum_reverse_speed_m_s': MAXIMUM_REVERSE_SPEED if lidar_obstacles else 0.0,
+                            'maximum_reverse_speed_m_s': (
+                                MAXIMUM_REVERSE_SPEED if lidar_obstacles else 0.0
+                            ),
                             'minimum_turning_radius_m': 1.7,
                             'hold_on_fault': True,
                             'require_externalnav': externalnav,
@@ -806,7 +832,9 @@ def generate_launch_description():
             DeclareLaunchArgument('fcu_estimation', default_value='externalnav'),
             DeclareLaunchArgument('externalnav_transmit', default_value='auto'),
             DeclareLaunchArgument('externalnav_config', default_value=''),
-            DeclareLaunchArgument('trace_enabled', default_value=os.environ.get('CAMPUS_EVALUATION_LOG', 'true')),
+            DeclareLaunchArgument(
+                'trace_enabled', default_value=os.environ.get('CAMPUS_EVALUATION_LOG', 'true')
+            ),
             # Shutdown timers evaluate launch configurations when shutdown starts,
             # after scoped groups have exited. Keep this configuration at root scope.
             # A large repaired dictionary needs more than the default five seconds.
@@ -825,46 +853,70 @@ def generate_launch_description():
             DeclareLaunchArgument('database', default_value=''),
             DeclareLaunchArgument('map', default_value=''),
             DeclareLaunchArgument('destination', default_value=''),
-            DeclareLaunchArgument('start_mavros', default_value='false',
-                                  description='Opt in only when MAVROS is not running separately'),
-            DeclareLaunchArgument('start_camera', default_value='false',
-                                  description=(
-                                      'Opt in only when camera.launch.py '
-                                      'is not running separately')),
-            DeclareLaunchArgument('compose_camera_vo', default_value='true',
-                                  description='Use direct in-process camera/VO delivery when '
-                                              'navigation owns the camera and fused odometry'),
-            DeclareLaunchArgument('start_lidar', default_value='false',
-                                  description=(
-                                      'Opt in only when lidar.launch.py '
-                                      'is not running separately')),
+            DeclareLaunchArgument(
+                'start_mavros',
+                default_value='false',
+                description='Opt in only when MAVROS is not running separately',
+            ),
+            DeclareLaunchArgument(
+                'start_camera',
+                default_value='false',
+                description=('Opt in only when camera.launch.py ' 'is not running separately'),
+            ),
+            DeclareLaunchArgument(
+                'compose_camera_vo',
+                default_value='true',
+                description='Use direct in-process camera/VO delivery when '
+                'navigation owns the camera and fused odometry',
+            ),
+            DeclareLaunchArgument(
+                'start_lidar',
+                default_value='false',
+                description=('Opt in only when lidar.launch.py ' 'is not running separately'),
+            ),
             DeclareLaunchArgument('lidar_port', default_value='/dev/ttyUSB0'),
             DeclareLaunchArgument('lidar_yaw', default_value='0.0'),
             DeclareLaunchArgument(
                 'start_camera_tf',
                 default_value=LaunchConfiguration('start_camera'),
                 description='Defaults to start_camera: external camera owns its TF; '
-                            'embedded camera gets exactly one mounting TF here',
+                'embedded camera gets exactly one mounting TF here',
             ),
             DeclareLaunchArgument('fcu_url', default_value='serial:///dev/ttyACM0:115200'),
             DeclareLaunchArgument('rviz', default_value='false'),
             DeclareLaunchArgument(
-                'local_odometry', default_value='auto',
-                description='auto follows the map sensor profile; camera or fused'),
-            DeclareLaunchArgument('lidar_obstacles', default_value='auto',
-                                  description='auto enables scan avoidance with fused odometry'),
+                'local_odometry',
+                default_value='auto',
+                description='auto follows the map sensor profile; camera or fused',
+            ),
             DeclareLaunchArgument(
-                'use_startup_pose', default_value='true',
+                'lidar_obstacles',
+                default_value='auto',
+                description='auto enables scan avoidance with fused odometry',
+            ),
+            DeclareLaunchArgument(
+                'use_startup_pose',
+                default_value='true',
                 description='Prefer the last accepted localization, then this map\'s startup hint',
             ),
-            DeclareLaunchArgument('startup_pose_file', default_value='',
-                                  description='Optional map-bound search hint; native registration remains required'),
-            DeclareLaunchArgument('resume_checkpoint_file', default_value='',
-                                  description='Single-use stationary AI handoff checked before the startup hint'),
+            DeclareLaunchArgument(
+                'startup_pose_file',
+                default_value='',
+                description='Optional map-bound search hint; native registration remains required',
+            ),
+            DeclareLaunchArgument(
+                'resume_checkpoint_file',
+                default_value='',
+                description='Single-use stationary AI handoff checked before the startup hint',
+            ),
             DeclareLaunchArgument(
                 'last_localization_hint_file',
                 default_value='~/.local/state/campus-rover/last-localization.json',
-                description='Persist accepted map poses as search hints; empty disables reuse and saving'),
+                description=(
+                    'Persist accepted map poses as search hints; empty '
+                    'disables reuse and saving'
+                ),
+            ),
             DeclareLaunchArgument(
                 'localization_file',
                 default_value='',
@@ -878,7 +930,10 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 'record_bag',
                 default_value='true',
-                description='Record diagnostic telemetry; disable explicitly outside field testing',
+                description=(
+                    'Record diagnostic telemetry; disable '
+                    'explicitly outside field testing'
+                ),
             ),
             DeclareLaunchArgument(
                 'copy_database',
@@ -895,8 +950,12 @@ def generate_launch_description():
                 default_value=os.path.expanduser('~/ros2_ws/.cache/localization'),
             ),
             DeclareLaunchArgument(
-                'localization_memory', default_value='global',
-                description='global: bounded whole-map references; auto: hint neighborhood; full: unbounded diagnostic',
+                'localization_memory',
+                default_value='global',
+                description=(
+                    'global: bounded whole-map references; auto: hint '
+                    'neighborhood; full: unbounded diagnostic'
+                ),
             ),
             DeclareLaunchArgument(
                 'turn_speed_m_s',
@@ -904,7 +963,8 @@ def generate_launch_description():
                 description='RPP turn floor [0.28, 0.40] m/s',
             ),
             DeclareLaunchArgument(
-                'log_root', default_value=os.path.expanduser('~/ros2_ws/field_tests/navigation')
+                'log_root',
+                default_value=os.path.expanduser('~/ros2_ws/field_tests/navigation'),
             ),
             DeclareLaunchArgument(
                 'params_file',

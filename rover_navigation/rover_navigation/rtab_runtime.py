@@ -29,7 +29,8 @@ def runtime_environment():
 
 
 def localization_arguments():
-    """Avoid generating a disposable occupancy grid for each localization query.
+    """
+    Avoid generating a disposable occupancy grid for each localization query.
 
     ROS defaults grid creation on even when the map is fixed. Nav2 uses the
     saved map and its independent live obstacle inputs; registration still
@@ -49,7 +50,8 @@ def installed_core_headers_digest():
 
 
 def localization_map_environment(prefix=None):
-    """Select the verified fixed-map core for the localization process only.
+    """
+    Select the verified fixed-map core for the localization process only.
 
     The odometry processes keep the distribution libraries. A partial startup
     map requires this correction; silently using the unpatched core would again
@@ -102,11 +104,22 @@ def odometry_spec(profile, rtab_config, fused=False, *, camera_auto_reset=True):
         'wait_for_transform': float(rtab_config.get('wait_for_transform', 0.2)),
         'wait_imu_to_init': boolean('wait_imu_to_init', True),
         'always_check_imu_tf': boolean('always_check_imu_tf', True),
-        'always_process_most_recent_frame': boolean('odom_always_process_most_recent_frame', True),
+        'always_process_most_recent_frame': boolean(
+            'odom_always_process_most_recent_frame', True
+        ),
         'approx_sync': boolean('approx_sync', True),
         'approx_sync_max_interval': float(rtab_config.get('approx_sync_max_interval', 0.02)),
-        'topic_queue_size': int(rtab_config.get('odom_topic_queue_size', 2 if fused else rtab_config.get('topic_queue_size', 10))),
-        'sync_queue_size': int(rtab_config.get('odom_sync_queue_size', 5 if fused else rtab_config.get('sync_queue_size', 10))),
+        'topic_queue_size': int(
+            rtab_config.get(
+                'odom_topic_queue_size',
+                2 if fused else rtab_config.get('topic_queue_size', 10),
+            )
+        ),
+        'sync_queue_size': int(
+            rtab_config.get(
+                'odom_sync_queue_size', 5 if fused else rtab_config.get('sync_queue_size', 10)
+            )
+        ),
         'qos': int(rtab_config.get('qos_image', qos)),
         'qos_camera_info': int(rtab_config.get('qos_camera_info', qos)),
         'qos_imu': int(rtab_config.get('qos_imu', qos)),

@@ -314,30 +314,38 @@ def test_gyro_does_not_claim_better_precision_than_sensor_reports():
 def test_brief_camera_loss_preserves_trajectory_but_real_reset_does_not():
     from copy import deepcopy
     from rover_navigation.fusion_health import same_trajectory
-    a = Odometry();a.header.stamp.sec=10;a.header.frame_id='visual_odom'
-    a.pose.pose.orientation.w=1.;a.pose.pose.position.x=2.
-    b=deepcopy(a);b.header.stamp.sec=11;b.pose.pose.position.x=2.4
-    assert same_trajectory(a,5.,b,5.4)
-    assert not same_trajectory(a,5.,b,0.)  # Native distance counter reset.
-    b.pose.pose.position.x=102.
-    assert not same_trajectory(a,0.,b,0.)  # Producer without a reset counter.
+    a = Odometry()
+    a.header.stamp.sec = 10
+    a.header.frame_id = 'visual_odom'
+    a.pose.pose.orientation.w = 1.
+    a.pose.pose.position.x = 2.
+    b = deepcopy(a)
+    b.header.stamp.sec = 11
+    b.pose.pose.position.x = 2.4
+    assert same_trajectory(a, 5., b, 5.4)
+    assert not same_trajectory(a, 5., b, 0.)  # Native distance counter reset.
+    b.pose.pose.position.x = 102.
+    assert not same_trajectory(a, 0., b, 0.)  # Producer without a reset counter.
 
 
 def test_fast_forward_icp_alias_is_rejected_even_without_camera():
     from geometry_msgs.msg import Twist
     from rover_navigation.fusion_health import lidar_velocity_valid
-    t=Twist();t.linear.x=.5
+    t = Twist()
+    t.linear.x = .5
     assert lidar_velocity_valid(t)
-    t.linear.x=1.1
+    t.linear.x = 1.1
     assert not lidar_velocity_valid(t)
 
 
 def test_global_inflation_configuration_matches_registered_runtime_plugin():
     import xml.etree.ElementTree as ET
     from rover_navigation.lidar_navigation import configure_navigation_planning
-    root=Path(__file__).parents[2]
-    params=yaml.safe_load((root/'rover_navigation/config/nav2_rtab.yaml').read_text())
-    configure_navigation_planning(params,lidar_obstacles=True)
-    plugin=params['global_costmap']['global_costmap']['ros__parameters']['inflation_layer']['plugin']
-    declared=ET.parse(root/'ackermann_planner/costmap_plugins.xml').findall('class')
+    root = Path(__file__).parents[2]
+    params = yaml.safe_load((root/'rover_navigation/config/nav2_rtab.yaml').read_text())
+    configure_navigation_planning(params, lidar_obstacles=True)
+    plugin = params['global_costmap']['global_costmap']['ros__parameters']['inflation_layer'][
+        'plugin'
+    ]
+    declared = ET.parse(root/'ackermann_planner/costmap_plugins.xml').findall('class')
     assert plugin in {c.attrib['name'] for c in declared}

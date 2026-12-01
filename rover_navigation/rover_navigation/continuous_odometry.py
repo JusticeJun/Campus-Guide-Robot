@@ -1,4 +1,5 @@
-"""Integrate filtered body motion without exposing retrospective pose corrections.
+"""
+Integrate filtered body motion without exposing retrospective pose corrections.
 
 This is the continuous local frame, not global localization. Callers retain
 ownership of measurement freshness and tracking health. A gap is unobserved
@@ -24,7 +25,7 @@ class ContinuousOdometry:
         self.heading_reference = HeadingReference(both_sensors_fresh)
 
     def mark_gap(self):
-        """The next observation starts a new motion segment, not a bridge."""
+        """Start a new motion segment at the next observation."""
         self._gap = True
         self.heading_reference.reset_reference()
 
@@ -33,7 +34,8 @@ class ContinuousOdometry:
         return msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
 
     def update(self, msg):
-        """Return a copy with continuous pose, or None for an old/duplicate stamp.
+        """
+        Return a copy with continuous pose, or None for an old/duplicate stamp.
 
         Measured twist, frame IDs, timestamp and correlations are preserved.
         A bounded visual attitude correction is not physical angular velocity.
@@ -86,9 +88,9 @@ class ContinuousOdometry:
                 yaw_variance = self._covariance[35] + .25 * dt * dt * ww
                 increments = {
                     0: scale * scale * max(0.0, c*c*xx + s*s*yy - 2*c*s*xy)
-                       + dy * dy * yaw_variance,
+                    + dy * dy * yaw_variance,
                     7: scale * scale * max(0.0, s*s*xx + c*c*yy + 2*c*s*xy)
-                       + dx * dx * yaw_variance,
+                    + dx * dx * yaw_variance,
                     35: dt * dt * max(0.0, ww),
                 }
 
