@@ -368,7 +368,7 @@ LLM은 매 자연어 입력에서 대화 맥락과 현재 계획·후보·실행
 
 임무 상태 전이·중복/취소·지도 불일치·촬영 실패·API 오류, 별도 ROS domain의 Action/TF/카메라 연결, 실제 Nav2의 일반/관찰 도착 판정과 기존 전후진·장애물 경로, 데스크톱/모바일 화면을 검증한다. 로컬 모델의 한국어 요청·합성 이미지 추론과 모델 언로드를 확인했다. map1 세 목적지의 전체 실차 주행·도착 후 사진 구도와 현장 분석 정확도는 별도 확인 대상이다.
 
-로컬 추론은 [Ollama Chat API](https://docs.ollama.com/api/chat)의 JSON schema를 사용한다. 텍스트는 자원 인터록 아래 기본 `keep_alive=-1`이며, VLM·독립 배치는 GPU 적재 확인을 위해 잠시 `5s`로 유지한 뒤 응답 직후 모델 해제를 확인한다. 실패·취소·주행 전에도 언로드한다. 주행 연결은 설치된 Humble Nav2의 `NavigateToPose`/`ComputePathToPose`/`FollowPath` 인터페이스를 사용한다. 검증된 의미 기하에서 동적 관찰점을 생성하는 범위는 [의미지도 갱신 지침](../../maps/semantic_map/UPDATE.md)를 따른다. 미검증 건물 도형·라벨에서 만드는 접근 후보는 현재 occupancy의 알려진 빈 공간으로 한정하고 사용자가 확인해야 하며, 검증된 입구 기하와 구분한다.
+로컬 추론은 [Ollama Chat API](https://docs.ollama.com/api/chat)의 JSON schema를 사용한다. 텍스트는 자원 인터록 아래 기본 `keep_alive=-1`이며, VLM·독립 배치는 GPU 적재 확인을 위해 잠시 `5s`로 유지한 뒤 응답 직후 모델 해제를 확인한다. 실패·취소·주행 전에도 언로드한다. 주행 연결은 설치된 Humble Nav2의 `NavigateToPose`/`ComputePathToPose`/`FollowPath` 인터페이스를 사용한다. 검증된 의미 기하에서 동적 관찰점을 생성하는 범위는 장비의 의미지도 갱신 지침(`maps/semantic_map/UPDATE.md`)를 따른다. 미검증 건물 도형·라벨에서 만드는 접근 후보는 현재 occupancy의 알려진 빈 공간으로 한정하고 사용자가 확인해야 하며, 검증된 입구 기하와 구분한다.
 
 연속 대화 모델 평가는 `apps/campus_mission/evaluations/run_model_dialogue_flows.py`를 사용한다.
 검사 입력은 같은 폴더의 `model_dialogue_flows_240.json`(240개 흐름·733개 턴),
