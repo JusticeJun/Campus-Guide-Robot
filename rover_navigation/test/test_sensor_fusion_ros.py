@@ -178,8 +178,11 @@ def test_tracker_clock_spike_requires_fresh_matched_measurements(monkeypatch):
 
 def test_independent_loss_and_pose_reset_keep_continuous_measured_odometry(monkeypatch, tmp_path):
     isolate_fusion_test(monkeypatch)
-    config = Path(__file__).parents[1] / 'config/local_ekf.yaml'
-    log = (tmp_path / 'ekf.log').open('w')
+    from ament_index_python.packages import get_package_share_directory
+    config = Path(get_package_share_directory('rover_navigation')) / 'config/local_ekf.yaml'
+    assert config.is_file(), config
+    log_path = tmp_path / 'ekf.log'
+    log = log_path.open('w')
     ekf = subprocess.Popen(['/opt/ros/humble/lib/robot_localization/ekf_node', '--ros-args',
                             '-r', '__node:=local_ekf', '--params-file', str(config)],
                            stdout=log, stderr=subprocess.STDOUT)
@@ -256,9 +259,27 @@ def test_independent_loss_and_pose_reset_keep_continuous_measured_odometry(monke
                 cycle += 1
             executor.spin_once(timeout_sec=0.01)
 
+    def startup_diagnostics():
+        return {
+            'ekf_exit': ekf.poll(), 'config': str(config),
+            'nodes': source.get_node_names(),
+            'visual_subscribers': fusion.measurements['visual'].get_subscription_count(),
+            'filtered_publishers': source.count_publishers('/odometry/filtered'),
+            'paired_measurements': fusion.source_stats,
+            'ekf_log': log_path.read_text(errors='replace')[-3000:],
+        }
+
     try:
+        # DDS discovery and EKF startup precede the fixed-duration motion trial.
+        # Start measuring only once a real sensor pair has produced filtered output.
+        deadline = time.monotonic() + 12.0
+        while not output and time.monotonic() < deadline:
+            assert ekf.poll() is None, startup_diagnostics()
+            run(.2, {'visual', 'lidar'})
+        assert output, startup_diagnostics()
+        output.clear()
         run(4.0, {'visual', 'lidar'})
-        assert len(output) > 20
+        assert len(output) > 20, startup_diagnostics()
         assert abs(output[-1].twist.twist.linear.x - 0.3) < 0.08
         assert constraints
         # Two independent trackers at the same acquisition time produce one
